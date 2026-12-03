@@ -84,6 +84,17 @@ check('acceptance locks both or neither; wrong actor, missing wallet and insuffi
   await db.doc('users/a').update({credits:20});await assertFails(accept());await balances(20,200,0,0);
   await db.doc('users/a').update({credits:200});await assertSucceeds(accept());await accept();await balances(140,160,60,40);
 });
+check('two 50-token wallets atomically lock 30 each; concurrent acceptance cannot lock twice',async()=>{
+  await seed();
+  for(const uid of ['a','b'])await db.doc('users/'+uid).update({credits:50});
+  await db.doc('users/a/teachSkills/python').update({level:3});
+  await db.doc('users/b/teachSkills/guitar').update({level:3});
+  await propose({levels:{a:3,b:3},deposits:{a:30,b:30},credits:30});
+  const results=await Promise.allSettled([accept(),accept()]);
+  assert.ok(results.some(r=>r.status==='fulfilled'));
+  await balances(20,20,30,30);
+  await accept();await balances(20,20,30,30);
+});
 check('two distinct completion votes refund each own deposit once without transferring or minting',async()=>{
   await seed();await propose();await accept();await action('a','complete');await balances(140,160,60,40);
   await assertFails(updateDoc(doc(client('a'),'sessions/mutual'),{completionVotes:['a','b'],status:'completed',settledAt:serverTimestamp(),updatedAt:serverTimestamp()}));

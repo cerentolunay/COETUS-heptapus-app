@@ -373,6 +373,54 @@ service cloud.firestore {
     }
 
     match /chats/{chatId} {
+      // Schedule agreement is separate from financial settlement. Only the
+      // canonical chat of a funded, active mutual exchange may write it.
+      function activeScheduleParticipants() {
+        let c = get(/databases/$(database)/documents/chats/$(chatId)).data;
+        let s = getAfter(/databases/$(database)/documents/sessions/$(chatId)).data;
+        return isParticipant(c.participants) && c.sessionId == chatId &&
+          c.participants.size() == 2 && c.participants[0] != c.participants[1] &&
+          s.schemaVersion == 2 && s.funded == true && s.status == 'active' &&
+          s.participants.toSet() == c.participants.toSet();
+      }
+      function validScheduleShape(d) {
+        return d.keys().hasOnly(['version', 'proposedBy', 'scheduledFor',
+          'confirmedBy', 'status', 'messageId', 'proposedAt', 'updatedAt']) &&
+          d.version is int && d.version > 0 && d.messageId is string &&
+          d.scheduledFor is timestamp && d.scheduledFor > request.time &&
+          d.scheduledFor <= request.time + duration.value(365, 'd') &&
+          d.updatedAt == request.time;
+      }
+      function matchingScheduleMessage(d) {
+        let path = /databases/$(database)/documents/chats/$(chatId)/messages/$(d.messageId);
+        let m = getAfter(path).data;
+        return !exists(path) && m.type == 'schedule' &&
+          m.senderId == request.auth.uid && m.scheduleVersion == d.version &&
+          m.scheduledFor == d.scheduledFor && m.createdAt == request.time;
+      }
+      function newScheduleProposal(d) {
+        return validScheduleShape(d) && d.proposedBy == request.auth.uid &&
+          d.confirmedBy == [request.auth.uid] && d.status == 'pending' &&
+          d.proposedAt == request.time && matchingScheduleMessage(d);
+      }
+
+      match /schedule/{scheduleId} {
+        allow read: if isChatParticipant(chatId);
+        allow create: if scheduleId == 'current' && activeScheduleParticipants() &&
+          request.resource.data.version == 1 && newScheduleProposal(request.resource.data);
+        allow update: if scheduleId == 'current' && activeScheduleParticipants() &&
+          ((request.resource.data.version == resource.data.version + 1 &&
+            request.resource.data.scheduledFor != resource.data.scheduledFor &&
+            newScheduleProposal(request.resource.data)) ||
+          (validScheduleShape(request.resource.data) &&
+            resource.data.status == 'pending' && resource.data.proposedBy != request.auth.uid &&
+            resource.data.confirmedBy == [resource.data.proposedBy] &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmedBy', 'status', 'updatedAt']) &&
+            request.resource.data.status == 'confirmed' &&
+            request.resource.data.confirmedBy == [resource.data.proposedBy, request.auth.uid]));
+        allow delete: if false;
+      }
+
       allow read: if isParticipant(resource.data.participants);
       allow get: if signedIn() && chatId.matches('^face_.*') && !exists(/databases/$(database)/documents/chats/$(chatId));
       function confirmedConnectionChat() {
@@ -405,11 +453,27 @@ service cloud.firestore {
       allow delete: if false;
 
       match /messages/{messageId} {
+        function validScheduleMessage() {
+          let d = request.resource.data;
+          let path = /databases/$(database)/documents/chats/$(chatId)/schedule/current;
+          let s = getAfter(path).data;
+          return activeScheduleParticipants() &&
+            d.keys().hasOnly(['id', 'senderId', 'text', 'type', 'scheduleVersion', 'scheduledFor', 'readBy', 'createdAt']) &&
+            d.id == messageId && d.readBy == [request.auth.uid] &&
+            d.createdAt == request.time && s.messageId == messageId &&
+            s.version == d.scheduleVersion && s.scheduledFor == d.scheduledFor &&
+            s.proposedAt == request.time && s.proposedBy == request.auth.uid &&
+            s.status == 'pending' && s.confirmedBy == [request.auth.uid] &&
+            (!exists(path) || get(path).data.messageId != messageId);
+        }
         allow read: if isChatParticipant(chatId);
 
         allow create: if isChatParticipant(chatId) &&
           request.resource.data.senderId == request.auth.uid &&
-          request.resource.data.text is string;
+          request.resource.data.text is string &&
+          (request.resource.data.get('type', 'text') == 'schedule'
+            ? validScheduleMessage()
+            : !request.resource.data.keys().hasAny(['scheduleVersion', 'scheduledFor']));
 
         allow update: if isChatParticipant(chatId) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']);

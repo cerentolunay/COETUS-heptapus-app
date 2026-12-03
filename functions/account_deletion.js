@@ -45,6 +45,8 @@ async function anonymizeShared(collection,uid) {
       if(data.receiverId===uid)patch.receiverName='Silinmiş hesap';
       if(collection==='chats'){
         await deleteQuery(doc.ref.collection('messages').where('senderId','==',uid));
+        // A shared schedule includes both participants' consent and identifiers.
+        await deleteQuery(doc.ref.collection('schedule'));
         const skills={...(data.participantSkills||{})};delete skills[uid];patch.participantSkills=skills;
         // Shared chat previews may contain a deleted author's private text.
         patch.lastMessage='Bir katılımcının hesabı silindi.';patch.lastSenderId='';
