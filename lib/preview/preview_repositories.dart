@@ -1,6 +1,7 @@
 import 'dart:async';
 import '../features/chat/data/repositories/local_chat_repository.dart';
 import '../features/chat/domain/models/chat_message.dart';
+import '../features/chat/domain/models/chat_schedule.dart';
 import '../features/chat/domain/models/chat_thread.dart';
 import '../features/exchange/data/repositories/local_exchange_repository.dart';
 import '../features/exchange/domain/models/exchange_session.dart';
@@ -111,6 +112,88 @@ class PreviewProfileRepository implements ProfileRepository {
 // Memory only. No Firebase, network images, preferences or disk persistence.
 class PreviewChatRepository extends LocalChatRepository {
   static final messages = ValueNotifierMessages();
+  static ChatSchedule? schedule;
+  static final scheduleChanges = StreamController<ChatSchedule?>.broadcast();
+
+  @override
+  Stream<ChatSchedule?> streamSchedule(String chatId) async* {
+    yield schedule;
+    yield* scheduleChanges.stream;
+  }
+
+  void _checkScheduleParticipant(String chatId, String userId) {
+    if (chatId != thread.id || !thread.participants.contains(userId)) {
+      throw StateError('Bu takasa erişilemiyor.');
+    }
+  }
+
+  @override
+  Future<void> proposeSchedule(
+    String chatId,
+    String userId,
+    DateTime date, {
+    required int expectedVersion,
+  }) async {
+    _checkScheduleParticipant(chatId, userId);
+    ChatSchedule.validateTime(date, DateTime.now());
+    if ((schedule?.version ?? 0) != expectedVersion) {
+      throw StateError('Zaman önerisi değişti.');
+    }
+    if (schedule?.scheduledFor.isAtSameMomentAs(date) ?? false) {
+      throw StateError('Farklı bir tarih veya saat seç.');
+    }
+    final version = expectedVersion + 1;
+    final messageId = 'schedule-$version';
+    schedule = ChatSchedule(
+      version: version,
+      proposedBy: userId,
+      scheduledFor: date,
+      confirmedBy: [userId],
+      status: 'pending',
+      messageId: messageId,
+    );
+    messages.items.add(
+      ChatMessage(
+        id: messageId,
+        senderId: userId,
+        text: 'Yeni takas zamanı önerildi.',
+        type: ChatMessageType.schedule,
+        scheduleVersion: version,
+        scheduledFor: date,
+        createdAt: DateTime.now(),
+      ),
+    );
+    scheduleChanges.add(schedule);
+    messages.changes.add(List.of(messages.items));
+  }
+
+  @override
+  Future<void> confirmSchedule(
+    String chatId,
+    String userId,
+    int version,
+  ) async {
+    _checkScheduleParticipant(chatId, userId);
+    final current = schedule;
+    if (current == null || current.version != version) {
+      throw StateError('Zaman önerisi değişti.');
+    }
+    if (current.confirmed) return;
+    if (current.proposedBy == userId) {
+      throw StateError('Karşı tarafın onayı bekleniyor.');
+    }
+    ChatSchedule.validateTime(current.scheduledFor, DateTime.now());
+    schedule = ChatSchedule(
+      version: version,
+      proposedBy: current.proposedBy,
+      scheduledFor: current.scheduledFor,
+      confirmedBy: [...current.confirmedBy, userId],
+      status: 'confirmed',
+      messageId: current.messageId,
+    );
+    scheduleChanges.add(schedule);
+  }
+
   static final thread = ChatThread(
     id: 'preview-chat',
     sessionId: 'preview-session',

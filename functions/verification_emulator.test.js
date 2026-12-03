@@ -405,6 +405,7 @@ deletionTest('deletion removes Auth, profile, authored content and media while r
   await db.doc('chats/shared').set({participants:['student','teacher'],participantNames:{student:'Deniz',teacher:'Ece'},lastMessage:'Özel metnim',lastSenderId:'student'});
   await db.doc('chats/shared/messages/mine').set({senderId:'student',text:'Özel metnim'});
   await db.doc('chats/shared/messages/other').set({senderId:'teacher',text:'Karşı tarafın mesajı'});
+  await db.doc('chats/shared/schedule/current').set({version:1,proposedBy:'teacher',confirmedBy:['teacher','student'],status:'confirmed'});
   const path='portfolioMedia/student/work/file.png';await bucket.file(path).save(Buffer.from('private'),{metadata:{contentType:'image/png'}});
   await bucket.file('profilePhotos/student/avatar.png').save(Buffer.from('private'),{metadata:{contentType:'image/png'}});
   await bucket.file('profilePhotos/teacher/avatar.png').save(Buffer.from('other'),{metadata:{contentType:'image/png'}});
@@ -422,6 +423,7 @@ deletionTest('deletion removes Auth, profile, authored content and media while r
   assert.equal((await db.doc('communityPosts/post').get()).data().commentCount,0);
   assert.equal((await db.doc('chats/shared/messages/mine').get()).exists,false);
   assert.equal((await db.doc('chats/shared/messages/other').get()).exists,true);
+  assert.equal((await db.doc('chats/shared/schedule/current').get()).exists,false);
   assert.equal((await db.doc('chats/shared').get()).data().participantNames.student,'Silinmiş hesap');
   assert.equal((await db.collection('transactions').get()).size,1);
   assert.equal((await bucket.file(path).exists())[0],false);

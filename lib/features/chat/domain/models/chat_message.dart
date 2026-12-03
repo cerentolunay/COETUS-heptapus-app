@@ -21,6 +21,8 @@ class ChatMessage {
   final ChatMessageType type;
   final List<String> readBy;
   final DateTime? createdAt;
+  final int? scheduleVersion;
+  final DateTime? scheduledFor;
 
   const ChatMessage({
     required this.id,
@@ -29,6 +31,8 @@ class ChatMessage {
     this.type = ChatMessageType.text,
     this.readBy = const [],
     this.createdAt,
+    this.scheduleVersion,
+    this.scheduledFor,
   });
 
   factory ChatMessage.fromFirestore(
@@ -45,6 +49,8 @@ class ChatMessage {
       type: ChatMessageType.fromValue(map['type'] as String?),
       readBy: _readStringList(map['readBy']),
       createdAt: _readDateTime(map['createdAt']),
+      scheduleVersion: (map['scheduleVersion'] as num?)?.toInt(),
+      scheduledFor: _readDateTime(map['scheduledFor']),
     );
   }
 
@@ -63,6 +69,8 @@ class ChatMessage {
       type: type ?? this.type,
       readBy: readBy ?? this.readBy,
       createdAt: createdAt ?? this.createdAt,
+      scheduleVersion: scheduleVersion,
+      scheduledFor: scheduledFor,
     );
   }
 
@@ -74,6 +82,9 @@ class ChatMessage {
       'type': type.name,
       'readBy': readBy,
       if (createdAt != null) 'createdAt': Timestamp.fromDate(createdAt!),
+      if (scheduleVersion != null) 'scheduleVersion': scheduleVersion,
+      if (scheduledFor != null)
+        'scheduledFor': Timestamp.fromDate(scheduledFor!),
     };
   }
 }
