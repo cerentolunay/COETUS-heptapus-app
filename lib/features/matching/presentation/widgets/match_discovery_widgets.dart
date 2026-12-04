@@ -395,7 +395,9 @@ class MatchProfileCard extends StatelessWidget {
                     runSpacing: 6,
                     children: [
                       Text(
-                        '${candidate.creditsRequired} token',
+                        candidate.isReciprocal
+                            ? 'Karşılıklı beceri uyumu'
+                            : 'Beceri önerisi',
                         style: const TextStyle(
                           color: CoetusPalette.purple,
                           fontSize: 12,

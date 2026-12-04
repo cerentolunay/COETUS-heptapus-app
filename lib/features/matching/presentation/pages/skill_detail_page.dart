@@ -60,34 +60,28 @@ class SkillDetailPage extends StatelessWidget {
                       children: [
                         CoetusChip('Seviye ${candidate.teacherSkill.level}/7'),
                         CoetusChip(matchLabel, tone: CoetusChipTone.warm),
+                        CoetusChip(
+                          candidate.isReciprocal
+                              ? 'Karşılıklı beceri uyumu'
+                              : 'Beceri önerisi',
+                        ),
                       ],
                     ),
                     const SizedBox(height: CoetusSpace.lg),
                     Text(description, style: t.bodyMedium),
-                    if (candidate.partnerLearnSkills.isNotEmpty) ...[
+                    if (candidate.isReciprocal) ...[
                       const SizedBox(height: CoetusSpace.lg),
                       WarmNotice(
-                        child: Text.rich(
-                          TextSpan(
-                            style: t.bodySmall?.copyWith(
-                              color: CoetusColors.body,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Öğretebileceğin beceriler',
+                              style: t.labelLarge,
                             ),
-                            children: [
-                              TextSpan(text: '${candidate.user.name} '),
-                              const TextSpan(text: 'karşılığında '),
-                              TextSpan(
-                                text: candidate.partnerLearnSkills.first.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: CoetusColors.navyInk,
-                                ),
-                              ),
-                              const TextSpan(
-                                text:
-                                    ' Öğrenmek istiyor. Takas teklifin buna uygunsa öncelik kazanir.',
-                              ),
-                            ],
-                          ),
+                            for (final skill in candidate.reciprocalTeachSkills)
+                              Text('${skill.name} · Seviye ${skill.level}/7'),
+                          ],
                         ),
                       ),
                     ],
@@ -95,7 +89,7 @@ class SkillDetailPage extends StatelessWidget {
                 ),
               ),
             ),
-            _buildFooter(context),
+            if (candidate.isReciprocal) _buildFooter(context),
           ],
         ),
       ),
@@ -187,36 +181,12 @@ class SkillDetailPage extends StatelessWidget {
                 style: Theme.of(context).textTheme.labelMedium,
               ),
               const SizedBox(height: 6),
-              CreditBadge(amount: candidate.creditsRequired),
+              CreditBadge(amount: candidate.teacherSkill.level * 10),
             ],
           ),
           const SizedBox(height: CoetusSpace.md),
           ElevatedButton(
-            onPressed: () async {
-              final yes = await showDialog<bool>(
-                context: context,
-                builder: (c) => AlertDialog(
-                  title: const Text('Birlikte öğrenme teklifi'),
-                  content: Text(
-                    'Teklif göndermek ücretsiz. Sonraki adımda karşılıklı becerileri ve ikinizin de kilitleyeceği tokenı göreceksin. Başarılı takasta herkes kendi katkısını geri alır.',
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(c, false),
-                      child: const Text('Vazgeç'),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.pop(c, true),
-                      child: const Text('Teklif gönder'),
-                    ),
-                  ],
-                ),
-              );
-              if (yes == true && context.mounted) {
-                onSendOffer();
-                Navigator.pop(context);
-              }
-            },
+            onPressed: onSendOffer,
             child: const Text(
               'Ücretsiz teklif gönder',
               textAlign: TextAlign.center,

@@ -20,7 +20,7 @@ class FirebaseProfileRepository implements ProfileRepository {
   final FirebaseFirestore _firestore;
 
   @override
-  Future<ProfileData> loadProfile() async {
+  Future<ProfileData> loadProfile({GetOptions? options}) async {
     final firebaseUser = _firebaseAuth.currentUser;
     if (firebaseUser == null) {
       return const ProfileData(
@@ -31,11 +31,17 @@ class FirebaseProfileRepository implements ProfileRepository {
     }
 
     final userDoc = _firestore.collection('users').doc(firebaseUser.uid);
-    final snapshot = await userDoc.get();
+    final snapshot = await userDoc.get(options);
     final data = snapshot.data() ?? <String, dynamic>{};
 
-    final teachSkills = await _readSkills(userDoc.collection('teachSkills'));
-    final learnSkills = await _readSkills(userDoc.collection('learnSkills'));
+    final teachSkills = await _readSkills(
+      userDoc.collection('teachSkills'),
+      options,
+    );
+    final learnSkills = await _readSkills(
+      userDoc.collection('learnSkills'),
+      options,
+    );
 
     final user = AppUser.fromMap({
       'id': firebaseUser.uid,
@@ -200,9 +206,10 @@ class FirebaseProfileRepository implements ProfileRepository {
   }
 
   Future<List<SkillModel>> _readSkills(
-    CollectionReference<Map<String, dynamic>> collection,
-  ) async {
-    final snapshot = await collection.get();
+    CollectionReference<Map<String, dynamic>> collection, [
+    GetOptions? options,
+  ]) async {
+    final snapshot = await collection.get(options);
     return snapshot.docs.map((doc) {
       return SkillModel.fromMap({'id': doc.id, ...doc.data()});
     }).toList();

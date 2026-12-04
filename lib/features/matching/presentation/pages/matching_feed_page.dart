@@ -11,7 +11,9 @@ import 'package:coetus/features/safety/safety_repository.dart';
 import 'dart:async';
 import 'package:coetus/features/matching/models/match_explanation.dart';
 import 'package:coetus/features/matching/presentation/pages/skill_detail_page.dart';
+import 'package:coetus/features/matching/presentation/widgets/mutual_offer_dialog.dart';
 import 'package:coetus/features/matching/services/matching_service.dart';
+import 'package:coetus/features/profile/data/repositories/firebase_profile_repository.dart';
 import 'package:coetus/features/profile/data/repositories/profile_repository_factory.dart';
 import 'package:coetus/features/profile/domain/models/profile_data.dart';
 import 'package:coetus/features/profile/domain/models/skill_model.dart';
@@ -51,6 +53,7 @@ class _MatchingFeedPageState extends State<MatchingFeedPage> {
   List<String> _skillFilters = [];
   ProfileData? _currentProfile;
   bool _isLoading = true;
+  bool _sendingOffer = false;
   StreamSubscription<void>? _safetyChanges;
   String? _selectedSkill;
   String? _errorMessage;
@@ -133,7 +136,11 @@ class _MatchingFeedPageState extends State<MatchingFeedPage> {
       );
 
       final candidates = matches.isEmpty
-          ? candidateProfiles.expand(_mapProfileToCandidates).toList()
+          ? candidateProfiles
+                .expand(
+                  (profile) => _mapProfileToCandidates(profile, currentProfile),
+                )
+                .toList()
           : matches;
 
       final filters =
@@ -173,7 +180,10 @@ class _MatchingFeedPageState extends State<MatchingFeedPage> {
 
   /// Algoritmik eşleşme boşsa, ham discovery profillerinden gösterilecek
   /// bir liste türetir (her öğretilebilir skill için bir kart).
-  Iterable<MatchCandidate> _mapProfileToCandidates(ProfileData profile) {
+  Iterable<MatchCandidate> _mapProfileToCandidates(
+    ProfileData profile,
+    ProfileData? viewer,
+  ) {
     if (profile.teachSkills.isEmpty) return const [];
 
     final studentSkill = profile.learnSkills.isNotEmpty
@@ -187,6 +197,13 @@ class _MatchingFeedPageState extends State<MatchingFeedPage> {
         teacherSkill: teacherSkill,
         studentSkill: studentSkill,
         partnerLearnSkills: profile.learnSkills,
+        reciprocalTeachSkills: viewer == null
+            ? const []
+            : const MatchingService().teachingOptions(
+                viewer,
+                teacherSkill,
+                profile.learnSkills,
+              ),
         matchScore: 0,
         skillLevelScore: 0,
         trustScore: trust,
@@ -230,116 +247,140 @@ class _MatchingFeedPageState extends State<MatchingFeedPage> {
     return '$skillPart; $trustPart, $profilePart ve $availabilityPart.';
   }
 
-  Future<void> _sendOffer(MatchCandidate candidate) async {
+  Future<void> _sendOffer(
+    MatchCandidate candidate,
+    BuildContext detailContext,
+  ) async {
     if (PreviewMode.enabled) {
       _showSnack(
         'Örnek teklif gösterildi. Gerçek teklif veya token işlemi yapılmadı.',
       );
       return;
     }
-    final currentUser = _firebaseAuth.currentUser;
-    if (currentUser == null) {
+    final sender = _firebaseAuth.currentUser;
+    if (sender == null) {
       _showSnack('Teklif göndermek için önce giriş yapmalısın.');
       return;
     }
+    if (_sendingOffer) return;
 
+    _sendingOffer = true;
     try {
-      final profile = await _profileRepository.loadProfile();
-      final myLearn = profile.learnSkills
-          .where(
-            (s) => skillKey(s.name) == skillKey(candidate.teacherSkill.name),
-          )
-          .firstOrNull;
-      final choices = profile.teachSkills
-          .where(
-            (s) => candidate.partnerLearnSkills.any(
-              (l) => skillKey(l.name) == skillKey(s.name),
-            ),
-          )
-          .toList();
-      if (myLearn == null || choices.isEmpty) {
-        throw StateError(
-          'İki yönde de beceri uyumu gerekli. Önce öğreteceğiniz ve öğreneceğiniz becerileri ekleyin.',
-        );
+      const matching = MatchingService();
+      const server = GetOptions(source: Source.server);
+      final partner = _firestore.collection('users').doc(candidate.user.id);
+      final profile = await FirebaseProfileRepository().loadProfile(
+        options: server,
+      );
+      final teachDocument = await partner
+          .collection('teachSkills')
+          .doc(candidate.teacherSkill.id)
+          .get(server);
+      final learnDocuments = await partner
+          .collection('learnSkills')
+          .get(server);
+
+      if (!mounted ||
+          !detailContext.mounted ||
+          _firebaseAuth.currentUser?.uid != sender.uid ||
+          ModalRoute.of(detailContext)?.isCurrent != true) {
+        return;
       }
-      if (!mounted) return;
-      var selected = choices.first;
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => StatefulBuilder(
-          builder: (context, update) => AlertDialog(
-            title: const Text('Karşılıklı takas teklifi'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Sen ${candidate.teacherSkill.name} öğreneceksin; ${candidate.teacherSkill.level * 10} tokenın kilitlenecek.',
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: selected.id,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Sen ne öğreteceksin?',
-                    ),
-                    items: choices
-                        .map(
-                          (s) => DropdownMenuItem(
-                            value: s.id,
-                            child: Text(s.name),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (id) => update(
-                      () => selected = choices.firstWhere((s) => s.id == id),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Karşı taraf ${selected.name} öğrenecek; ${selected.level * 10} tokenı kilitlenecek.',
-                  ),
-                  const Text(
-                    'Teklif ücretsizdir. Karşı taraf kabul ettiğinde iki katkı birlikte kilitlenir. İki tamamlanma veya iptal onayında herkes kendi katkısını geri alır.',
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: const Text('Vazgeç'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: const Text('Teklif gönder'),
-              ),
-            ],
-          ),
+
+      final teachData = teachDocument.data();
+      if (teachData == null) {
+        await _refreshSuggestion(candidate, detailContext);
+        return;
+      }
+      final partnerSkill = SkillModel.fromMap({
+        ...teachData,
+        'id': teachDocument.id,
+      });
+      final partnerGoals = learnDocuments.docs
+          .map((doc) => SkillModel.fromMap({...doc.data(), 'id': doc.id}))
+          .toList();
+      final myGoal = matching.learnGoalFor(partnerSkill, profile.learnSkills);
+      final options = matching.teachingOptions(
+        profile,
+        partnerSkill,
+        partnerGoals,
+      );
+      if (myGoal == null || options.isEmpty) {
+        await _refreshSuggestion(candidate, detailContext);
+        return;
+      }
+
+      final selected = await showDialog<SkillModel>(
+        context: detailContext,
+        builder: (_) => MutualOfferDialog(
+          learningSkill: partnerSkill,
+          teachingOptions: options,
         ),
       );
-      if (yes != true) return;
-      final otherLearn = candidate.partnerLearnSkills.firstWhere(
-        (s) => skillKey(s.name) == skillKey(selected.name),
-      );
-      await MutualExchangeService().propose(
+      if (selected == null ||
+          !mounted ||
+          _firebaseAuth.currentUser?.uid != sender.uid) {
+        return;
+      }
+      final partnerGoal = matching.learnGoalFor(selected, partnerGoals)!;
+      await MutualExchangeService(userId: sender.uid).propose(
         otherId: candidate.user.id,
         myName: profile.user.name,
         otherName: candidate.user.name,
         myTeach: selected,
-        myLearn: myLearn,
-        otherTeach: candidate.teacherSkill,
-        otherLearn: otherLearn,
+        myLearn: myGoal,
+        otherTeach: partnerSkill,
+        otherLearn: partnerGoal,
       );
-      if (mounted) _showSnack('Karşılıklı takas teklifin gönderildi.');
-    } catch (error) {
-      if (mounted) {
-        _showSnack(
-          error is StateError
-              ? error.message
-              : 'Teklif gönderilemedi. Bağlantını ve becerilerini kontrol et.',
-        );
+
+      if (detailContext.mounted &&
+          ModalRoute.of(detailContext)?.isCurrent == true) {
+        Navigator.of(detailContext).pop();
       }
+      if (mounted) _showSnack('Karşılıklı takas teklifin gönderildi.');
+    } on FirebaseException catch (error) {
+      if (!mounted) return;
+      if (error.code == 'permission-denied') {
+        await _refreshSuggestion(
+          candidate,
+          detailContext.mounted ? detailContext : null,
+        );
+      } else {
+        _showSnack(_mapFirestoreError(error));
+      }
+    } on StateError catch (error) {
+      if (mounted) _showSnack(error.message);
+    } catch (_) {
+      if (mounted) _showSnack('Teklif gönderilemedi. Yeniden dene.');
+    } finally {
+      _sendingOffer = false;
+    }
+  }
+
+  Future<void> _refreshSuggestion(
+    MatchCandidate suggestion,
+    BuildContext? detailContext,
+  ) async {
+    if (detailContext != null &&
+        detailContext.mounted &&
+        ModalRoute.of(detailContext)?.isCurrent == true) {
+      Navigator.of(detailContext).pop();
+    }
+    if (!mounted) return;
+    setState(() {
+      _candidates.removeWhere(
+        (candidate) =>
+            candidate.user.id == suggestion.user.id &&
+            candidate.teacherSkill.id == suggestion.teacherSkill.id,
+      );
+    });
+    await _loadMatches();
+    if (mounted) {
+      _showSnack(
+        _errorMessage == null
+            ? 'Teklif doğrulanamadı. Öneriler güncellendi.'
+            : 'Teklif doğrulanamadı. Önerileri yeniden yüklemeyi dene.',
+      );
     }
   }
 
@@ -405,11 +446,12 @@ class _MatchingFeedPageState extends State<MatchingFeedPage> {
   }
 
   void _openSkillDetail(MatchCandidate candidate) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => SkillDetailPage(
+        builder: (detailContext) => SkillDetailPage(
           candidate: candidate,
-          onSendOffer: () => _sendOffer(candidate),
+          onSendOffer: () => _sendOffer(candidate, detailContext),
           onViewProfile: () => _showProfileDetails(candidate),
         ),
       ),
@@ -454,15 +496,18 @@ class _MatchingFeedPageState extends State<MatchingFeedPage> {
         final ref = _firestore.collection('users').doc(authorId);
         final user = await ref.get();
         final skills = await ref.collection('teachSkills').get();
+        final goals = await ref.collection('learnSkills').get();
         if (!user.exists) throw StateError('Profil bulunamadı');
         final profile = ProfileData(
           user: AppUser.fromMap({'id': authorId, ...user.data()!}),
           teachSkills: skills.docs
               .map((d) => SkillModel.fromMap({'id': d.id, ...d.data()}))
               .toList(),
-          learnSkills: const [],
+          learnSkills: goals.docs
+              .map((doc) => SkillModel.fromMap({...doc.data(), 'id': doc.id}))
+              .toList(),
         );
-        for (final c in _mapProfileToCandidates(profile)) {
+        for (final c in _mapProfileToCandidates(profile, _currentProfile)) {
           if (c.teacherSkill.id == skillId) candidate = c;
         }
       }

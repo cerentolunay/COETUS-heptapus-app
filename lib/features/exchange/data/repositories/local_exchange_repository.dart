@@ -1,5 +1,6 @@
 import '../../domain/models/exchange_session.dart';
 import '../../domain/models/match_offer.dart';
+import '../../domain/mutual_exchange.dart';
 import '../../domain/repositories/exchange_repository.dart';
 
 class LocalExchangeRepository implements ExchangeRepository {
@@ -16,7 +17,10 @@ class LocalExchangeRepository implements ExchangeRepository {
   }
 
   @override
-  Future<void> acceptOffer(String matchId, String currentUserId) async {}
+  Future<MutualExchange?> acceptOffer(
+    String matchId,
+    String currentUserId,
+  ) async => null;
 
   @override
   Future<void> rejectOffer(String matchId, String currentUserId) async {}
