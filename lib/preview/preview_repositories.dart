@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../features/safety/safety_repository.dart';
 import '../features/chat/data/repositories/local_chat_repository.dart';
 import '../features/chat/domain/models/chat_message.dart';
 import '../features/chat/domain/models/chat_schedule.dart';
@@ -77,7 +78,10 @@ class PreviewProfileRepository implements ProfileRepository {
   Future<ProfileData> loadProfile() async => profile;
   @override
   Future<List<ProfileData>> loadDiscoverableProfiles({int limit = 50}) async =>
-      candidates.take(limit).toList();
+      candidates
+          .where((p) => SafetyRepository.previewState.canInteract(p.user.id))
+          .take(limit)
+          .toList();
   @override
   Future<ProfileData> updateProfile(AppUser user) async =>
       profile = profile.copyWith(user: user);

@@ -75,12 +75,21 @@ async function cleanupAccount(uid) {
   await deleteQuery(db.collection('skillVerifications').where('studentId','==',uid));
   await deleteQuery(db.collection('interestSuggestions').where('ownerId','==',uid));
   for(const field of ['userId','senderId'])await deleteQuery(db.collection('notifications').where(field,'==',uid));
-  for(const field of ['reporterId','ownerId'])await deleteQuery(db.collection('contentReports').where(field,'==',uid));
+  for(const field of ['reporterId','ownerId'])await deleteQuery(db.collection('contentReports').where(field,'==',uid),true);
+  await deleteQuery(db.collection('moderationOriginals').where('ownerId','==',uid));
+  await db.doc(`reportLimits/${uid}`).delete();
+  await db.doc(`moderationAccess/${uid}`).delete();
+  await db.doc(`userSafety/${uid}`).delete();
+  for (;;) {
+    const guards=await db.collection('userSafety').where('blockedUserIds','array-contains',uid).limit(100).get();
+    if(guards.empty)break;
+    const batch=db.batch();for(const guard of guards.docs)batch.update(guard.ref,{blockedUserIds:FieldValue.arrayRemove(uid),visibilityVersion:FieldValue.increment(1)});await batch.commit();
+  }
   await deleteQuery(db.collection('usernames').where('userId','==',uid));
   await deleteQuery(db.collection('profileConnections').where('participants','array-contains',uid));
   for(const collection of ['matches','sessions','chats'])await anonymizeShared(collection,uid);
   const bucket=getStorage().bucket();
-    for(const folder of ['communityMedia','portfolioMedia','verificationEvidence','profilePhotos'])await bucket.deleteFiles({prefix:`${folder}/${uid}/`});
+    for(const folder of ['communityMedia','portfolioMedia','verificationEvidence','profilePhotos','moderationQuarantine'])await bucket.deleteFiles({prefix:`${folder}/${uid}/`});
   await db.recursiveDelete(db.doc(`users/${uid}`));
   // Retain the opaque deletion marker: old ID tokens cannot recreate this user.
   await job.set({status:'completed',completedAt:FieldValue.serverTimestamp()},{merge:true});

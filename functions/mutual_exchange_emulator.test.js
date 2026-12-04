@@ -45,7 +45,7 @@ async function accept(uid='b',omit=null){
     tx.update(doc(c,'chats/mutual'),{status:'active',updatedAt:serverTimestamp()});
   });
 }
-async function action(uid,kind,extra={}){
+async function action(uid,kind,extra={},withNotice=false){
   const c=client(uid);
   await runTransaction(c,async tx=>{
     const ref=doc(c,'sessions/mutual'),snap=await tx.get(ref),s=snap.data();
@@ -68,6 +68,13 @@ async function action(uid,kind,extra={}){
     Object.assign(patch,extra);
     users.forEach(u=>tx.update(u.ref,{credits:u.data().credits+s.deposits[u.id],lockedCredits:u.data().lockedCredits-s.deposits[u.id],lastExchangeSessionId:'mutual'}));
     tx.update(ref,patch);
+    if(withNotice){
+      const other=s.participants.find(id=>id!==uid);
+      tx.set(doc(c,`notifications/notice_${uid}_${kind}`),{userId:other,senderId:uid,type:'session_started',
+        sessionId:'mutual',targetId:'mutual',targetRoute:'/exchange-detail',
+        title:terminal?'Takas iptal edildi':'İptal isteği',
+        message:terminal?`Kendi kilitlediğin ${s.deposits[other]} token hesabına iade edildi.`:'İlgili takası açıp yanıt verebilirsin. İtiraz yoksa ilk tamamlanma isteğinden 72 saat sonra süre dolar.'});
+    }
     if(terminal)tx.update(doc(c,'chats/mutual'),{status:patch.status,updatedAt:serverTimestamp()});
   });
 }
@@ -94,6 +101,16 @@ check('two 50-token wallets atomically lock 30 each; concurrent acceptance canno
   assert.ok(results.some(r=>r.status==='fulfilled'));
   await balances(20,20,30,30);
   await accept();await balances(20,20,30,30);
+});
+check('server blocks prevent new v2 proposals and acceptance but never strand existing deposits or settlement notices',async()=>{
+  await seed();
+  const block=blocked=>api.setUserBlock.run({auth:{uid:'a',token:{}},data:{userId:'b',blocked}});
+  await block(true);await assertFails(propose());await balances(200,200,0,0);
+  await block(false);await propose();await block(true);await assertFails(accept());await balances(200,200,0,0);
+  await block(false);await accept();await block(true);
+  await db.doc('userSafety/a').set({restricted:true},{merge:true});
+  await balances(140,160,60,40);
+  await action('a','cancel',{},true);await action('b','cancel',{},true);await balances(200,200,0,0);
 });
 check('two distinct completion votes refund each own deposit once without transferring or minting',async()=>{
   await seed();await propose();await accept();await action('a','complete');await balances(140,160,60,40);

@@ -233,12 +233,14 @@ class FirebaseChatRepository implements ChatRepository {
     await _firestore.runTransaction((transaction) async {
       final chatSnapshot = await transaction.get(chatRef);
       if (!chatSnapshot.exists) {
-        throw StateError('Chat $chatId was not found.');
+        throw StateError('Sohbet bulunamadı.');
       }
 
       final chat = ChatThread.fromFirestore(chatSnapshot);
       if (!chat.participants.contains(senderId)) {
-        throw StateError('Only a participant can send messages.');
+        throw StateError(
+          'Bu sohbete yalnızca katılımcılar mesaj gönderebilir.',
+        );
       }
 
       final now = FieldValue.serverTimestamp();

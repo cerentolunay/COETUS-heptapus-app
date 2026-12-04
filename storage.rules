@@ -4,6 +4,11 @@ service firebase.storage {
     function activeAccount() { return request.auth != null && !firestore.exists(/databases/(default)/documents/accountDeletions/$(request.auth.uid)); }
     function owner(uid) { return activeAccount() && request.auth.uid == uid; }
     function reviewer() { return activeAccount() && request.auth.token.get('verificationReviewer', false) == true; }
+    match /moderationQuarantine/{uid}/{entryId}/{filename} {
+      allow read: if activeAccount() && request.auth.token.get('contentModerator',false) == true &&
+        firestore.get(/databases/(default)/documents/moderationAccess/$(request.auth.uid)).data.enabled == true;
+      allow write: if false;
+    }
     function approved(requestId) {
       return firestore.exists(/databases/(default)/documents/skillVerifications/$(requestId)) &&
         firestore.get(/databases/(default)/documents/skillVerifications/$(requestId)).data.status == 'approved';

@@ -7,7 +7,7 @@ for (const key of ['FIRESTORE_EMULATOR_HOST', 'FIREBASE_AUTH_EMULATOR_HOST', 'FI
     process.exit(1);
   }
 }
-const files = ['mutual_exchange_emulator.test.js', 'chat_schedule_emulator.test.js', 'verification_emulator.test.js', 'verification_policy.test.js'];
+const files = ['mutual_exchange_emulator.test.js', 'chat_schedule_emulator.test.js', 'moderation_emulator.test.js', 'verification_emulator.test.js', 'verification_policy.test.js'];
 const result = spawnSync(process.execPath, ['--test', '--test-concurrency=1', '--test-reporter=tap', ...files.map(f => path.join(__dirname, f))], {
   encoding: 'utf8', maxBuffer: 20 * 1024 * 1024,
 });

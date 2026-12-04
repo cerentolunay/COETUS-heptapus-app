@@ -7,6 +7,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../widgets/match_discovery_widgets.dart';
 import 'package:coetus/app/theme/coetus_tokens.dart';
 import 'package:coetus/features/matching/models/match_candidate.dart';
+import 'package:coetus/features/safety/safety_repository.dart';
+import 'dart:async';
 import 'package:coetus/features/matching/models/match_explanation.dart';
 import 'package:coetus/features/matching/presentation/pages/skill_detail_page.dart';
 import 'package:coetus/features/matching/services/matching_service.dart';
@@ -49,6 +51,7 @@ class _MatchingFeedPageState extends State<MatchingFeedPage> {
   List<String> _skillFilters = [];
   ProfileData? _currentProfile;
   bool _isLoading = true;
+  StreamSubscription<void>? _safetyChanges;
   String? _selectedSkill;
   String? _errorMessage;
   _MatchSortOption _sortOption = _MatchSortOption.bestMatch;
@@ -56,6 +59,9 @@ class _MatchingFeedPageState extends State<MatchingFeedPage> {
   @override
   void initState() {
     super.initState();
+    _safetyChanges = SafetyRepository.changed.stream.listen((_) {
+      if (mounted) _loadMatches();
+    });
     _searchController.addListener(() => setState(() {}));
     _loadMatches().then((_) {
       if (mounted && widget.authorId != null && widget.skillId != null) {
@@ -70,6 +76,7 @@ class _MatchingFeedPageState extends State<MatchingFeedPage> {
 
   @override
   void dispose() {
+    _safetyChanges?.cancel();
     _searchController.dispose();
     super.dispose();
   }

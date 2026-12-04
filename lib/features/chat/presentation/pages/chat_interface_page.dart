@@ -1,6 +1,8 @@
 import '../../domain/conversation_heart.dart';
 import '../../domain/models/chat_schedule.dart';
 import '../widgets/chat_schedule_card.dart';
+import 'package:coetus/features/safety/safety_repository.dart';
+import 'package:coetus/features/safety/presentation/safety_widgets.dart';
 import '../widgets/conversation_heart.dart';
 import 'package:coetus/preview/preview_mode.dart';
 import 'package:coetus/widgets/coetus_mascot.dart';
@@ -32,6 +34,7 @@ class _ChatInterfacePageState extends State<ChatInterfacePage> {
   Stream<List<ChatMessage>>? _messageStream;
   Stream<ChatSchedule?>? _scheduleStream;
   bool _scheduleBusy = false;
+  late final _safetyStream = SafetyRepository.instance.watchState();
   String? _streamChatId, _streamUserId;
 
   String? get _userId => (PreviewMode.enabled
@@ -50,7 +53,7 @@ class _ChatInterfacePageState extends State<ChatInterfacePage> {
       await _repository.sendMessage(chatId, userId, text);
     } catch (error) {
       _messageController.text = text;
-      _showSnack('Mesaj gönderilemedi: $error');
+      _showSnack('Mesaj gönderilemedi: ${safetyError(error)}');
     }
   }
 
@@ -126,7 +129,7 @@ class _ChatInterfacePageState extends State<ChatInterfacePage> {
       );
       _showSnack('Zaman önerisi gönderildi. Karşı tarafın onayı bekleniyor.');
     } catch (error) {
-      _showSnack('Zaman önerisi gönderilemedi: $error');
+      _showSnack('Zaman önerisi gönderilemedi: ${safetyError(error)}');
     } finally {
       if (mounted) setState(() => _scheduleBusy = false);
     }
@@ -141,7 +144,7 @@ class _ChatInterfacePageState extends State<ChatInterfacePage> {
       await _repository.confirmSchedule(chatId, userId, current.version);
       _showSnack('Takas zamanı ikiniz tarafından onaylandı.');
     } catch (error) {
-      _showSnack('Zaman onaylanamadı: $error');
+      _showSnack('Zaman onaylanamadı: ${safetyError(error)}');
     } finally {
       if (mounted) setState(() => _scheduleBusy = false);
     }
@@ -183,40 +186,62 @@ class _ChatInterfacePageState extends State<ChatInterfacePage> {
             )
           : StreamBuilder<ChatThread?>(
               stream: _threadStream,
-              builder: (context, threadSnapshot) => StreamBuilder<ChatSchedule?>(
-                stream: _scheduleStream,
-                builder: (context, snapshot) => Column(
-                  children: [
-                    _buildChatHeader(
-                      context,
-                      chatId,
-                      userId,
-                      snapshot.data,
-                      snapshot.connectionState != ConnectionState.waiting &&
-                          !snapshot.hasError,
-                      threadSnapshot.data,
-                      keyboardVisible,
-                    ),
-                    if (snapshot.hasError)
-                      const Padding(
-                        padding: EdgeInsets.all(8),
-                        child: Text(
-                          'Zaman önerisi yüklenemedi. Sohbeti yeniden açarak tekrar dene.',
+              builder: (context, threadSnapshot) => StreamBuilder<SafetyState>(
+                stream: _safetyStream,
+                builder: (context, safetySnapshot) {
+                  final other =
+                      threadSnapshot.data?.participants
+                          .where((id) => id != userId)
+                          .firstOrNull ??
+                      '';
+                  final canSend =
+                      safetySnapshot.data?.canInteract(other) == true;
+                  return StreamBuilder<ChatSchedule?>(
+                    stream: _scheduleStream,
+                    builder: (context, snapshot) => Column(
+                      children: [
+                        _buildChatHeader(
+                          context,
+                          chatId,
+                          userId,
+                          snapshot.data,
+                          canSend &&
+                              snapshot.connectionState !=
+                                  ConnectionState.waiting &&
+                              !snapshot.hasError,
+                          threadSnapshot.data,
+                          keyboardVisible,
                         ),
-                      ),
-                    Expanded(
-                      child: _buildMessages(
-                        chatId,
-                        userId,
-                        snapshot.hasError ? null : snapshot.data,
-                        threadSnapshot.data?.status == 'active' &&
-                            (threadSnapshot.data?.sessionId.isNotEmpty ??
-                                false),
-                      ),
+                        if (!canSend)
+                          const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: Text(
+                              'Yeni mesaj ve teklif gönderilemiyor. Mevcut takasların iptal ve iade işlemleri devam eder.',
+                            ),
+                          ),
+                        if (snapshot.hasError)
+                          const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: Text(
+                              'Zaman önerisi yüklenemedi. Sohbeti yeniden açarak tekrar dene.',
+                            ),
+                          ),
+                        Expanded(
+                          child: _buildMessages(
+                            chatId,
+                            userId,
+                            snapshot.hasError ? null : snapshot.data,
+                            canSend &&
+                                threadSnapshot.data?.status == 'active' &&
+                                (threadSnapshot.data?.sessionId.isNotEmpty ??
+                                    false),
+                          ),
+                        ),
+                        SafeArea(top: false, child: _buildInputBar(canSend)),
+                      ],
                     ),
-                    SafeArea(top: false, child: _buildInputBar()),
-                  ],
-                ),
+                  );
+                },
               ),
             ),
     );
@@ -272,9 +297,21 @@ class _ChatInterfacePageState extends State<ChatInterfacePage> {
                       : () => _confirmSchedule(schedule),
                 );
               }
-              return _MessageBubble(
-                message: message,
-                isMe: message.senderId == userId,
+              return GestureDetector(
+                onLongPress:
+                    message.senderId == userId ||
+                        message.type != ChatMessageType.text
+                    ? null
+                    : () => showReportDialog(
+                        context,
+                        type: 'message',
+                        targetId: message.id,
+                        parentId: chatId,
+                      ),
+                child: _MessageBubble(
+                  message: message,
+                  isMe: message.senderId == userId,
+                ),
               );
             }),
           ],
@@ -340,6 +377,7 @@ class _ChatInterfacePageState extends State<ChatInterfacePage> {
                       children: [
                         Text(
                           title,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(color: CoetusColors.oat),
@@ -347,6 +385,7 @@ class _ChatInterfacePageState extends State<ChatInterfacePage> {
                         const SizedBox(height: 2),
                         Text(
                           subtitle,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: CoetusColors.oat.withValues(alpha: .65),
@@ -377,6 +416,15 @@ class _ChatInterfacePageState extends State<ChatInterfacePage> {
                       color: CoetusColors.oat,
                     ),
                   ),
+                  if (thread != null)
+                    SafetyMenu(
+                      iconColor: CoetusColors.oat,
+                      userId:
+                          thread.participants
+                              .where((id) => id != currentUserId)
+                              .firstOrNull ??
+                          '',
+                    ),
                 ],
               ),
             ),
@@ -459,7 +507,7 @@ class _ChatInterfacePageState extends State<ChatInterfacePage> {
     );
   }
 
-  Widget _buildInputBar() {
+  Widget _buildInputBar(bool canSend) {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
       decoration: const BoxDecoration(
@@ -476,6 +524,7 @@ class _ChatInterfacePageState extends State<ChatInterfacePage> {
                 border: Border.all(color: CoetusColors.border),
               ),
               child: TextField(
+                enabled: canSend,
                 controller: _messageController,
                 onSubmitted: (_) => _sendMessage(),
                 minLines: 1,
@@ -495,7 +544,7 @@ class _ChatInterfacePageState extends State<ChatInterfacePage> {
           ),
           const SizedBox(width: 10),
           InkWell(
-            onTap: _sendMessage,
+            onTap: canSend ? _sendMessage : null,
             borderRadius: BorderRadius.circular(999),
             child: Container(
               width: 46,
