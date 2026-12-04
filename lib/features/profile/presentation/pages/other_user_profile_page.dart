@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:coetus/features/verification/presentation/verification_page.dart';
 import 'package:flutter/material.dart';
+import 'package:coetus/features/safety/presentation/safety_widgets.dart';
 
 import '../../../../app/theme/coetus_tokens.dart';
 
@@ -19,81 +20,99 @@ class OtherUserProfilePage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: CoetusColors.oat,
-      body: Container(
-        color: CoetusColors.oat,
-        child: SafeArea(
-          child: CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(child: _buildHeader(context)),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
-                sliver: SliverList.list(
-                  children: [
-                    _buildHero(),
-                    if (Firebase.apps.isNotEmpty) ...[
-                      const SizedBox(height: 18),
-                      _SectionCard(
-                        title: 'Çalışmalar',
-                        icon: Icons.verified_outlined,
-                        child: VerifiedSkillsPanel(ownerId: profile.id),
-                      ),
-                    ],
-                    const SizedBox(height: 18),
-                    _SectionCard(
-                      title: 'Hakkında',
-                      icon: Icons.notes_outlined,
-                      child: Text(
-                        profile.bio.trim().isEmpty
-                            ? 'Bu kullanıcı henüz bio eklememiş.'
-                            : profile.bio,
-                        style: const TextStyle(
-                          color: _textSoft,
-                          fontSize: 14,
-                          height: 1.55,
-                        ),
-                      ),
+      body: SafetyScope(
+        builder: (context, state) {
+          if (state == null || !state.canInteract(profile.id)) {
+            return SafeArea(
+              child: Column(
+                children: [
+                  _buildHeader(context),
+                  const Expanded(
+                    child: Center(
+                      child: Text('Bu profil şu anda görüntülenemiyor.'),
                     ),
-                    const SizedBox(height: 14),
-                    _SectionCard(
-                      title: 'Öğretir',
-                      icon: Icons.school_outlined,
-                      child: _SkillWrap(
-                        skills: profile.teachSkills,
-                        emptyText: 'Henüz öğreteceği yetenek eklememiş.',
-                        accent: _cyan,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    _SectionCard(
-                      title: 'Öğrenmek istiyor',
-                      icon: Icons.gps_fixed,
-                      child: _SkillWrap(
-                        skills: profile.learnSkills,
-                        emptyText: 'Henüz Öğrenmek istediği yetenek yok.',
-                        accent: _violet,
-                      ),
-                    ),
-                    if (profile.matchReason.trim().isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      _SectionCard(
-                        title: 'Neden önerildi',
-                        icon: Icons.auto_awesome_outlined,
-                        child: Text(
-                          profile.matchReason,
-                          style: const TextStyle(
-                            color: _textSoft,
-                            fontSize: 14,
-                            height: 1.5,
+                  ),
+                ],
+              ),
+            );
+          }
+          return Container(
+            color: CoetusColors.oat,
+            child: SafeArea(
+              child: CustomScrollView(
+                slivers: [
+                  SliverToBoxAdapter(child: _buildHeader(context)),
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
+                    sliver: SliverList.list(
+                      children: [
+                        _buildHero(),
+                        if (Firebase.apps.isNotEmpty) ...[
+                          const SizedBox(height: 18),
+                          _SectionCard(
+                            title: 'Çalışmalar',
+                            icon: Icons.verified_outlined,
+                            child: VerifiedSkillsPanel(ownerId: profile.id),
+                          ),
+                        ],
+                        const SizedBox(height: 18),
+                        _SectionCard(
+                          title: 'Hakkında',
+                          icon: Icons.notes_outlined,
+                          child: Text(
+                            profile.bio.trim().isEmpty
+                                ? 'Bu kullanıcı henüz bio eklememiş.'
+                                : profile.bio,
+                            style: const TextStyle(
+                              color: _textSoft,
+                              fontSize: 14,
+                              height: 1.55,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ],
-                ),
+                        const SizedBox(height: 14),
+                        _SectionCard(
+                          title: 'Öğretir',
+                          icon: Icons.school_outlined,
+                          child: _SkillWrap(
+                            skills: profile.teachSkills,
+                            emptyText: 'Henüz öğreteceği yetenek eklememiş.',
+                            accent: _cyan,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        _SectionCard(
+                          title: 'Öğrenmek istiyor',
+                          icon: Icons.gps_fixed,
+                          child: _SkillWrap(
+                            skills: profile.learnSkills,
+                            emptyText: 'Henüz Öğrenmek istediği yetenek yok.',
+                            accent: _violet,
+                          ),
+                        ),
+                        if (profile.matchReason.trim().isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          _SectionCard(
+                            title: 'Neden önerildi',
+                            icon: Icons.auto_awesome_outlined,
+                            child: Text(
+                              profile.matchReason,
+                              style: const TextStyle(
+                                color: _textSoft,
+                                fontSize: 14,
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -118,6 +137,7 @@ class OtherUserProfilePage extends StatelessWidget {
               ),
             ),
           ),
+          SafetyMenu(userId: profile.id),
         ],
       ),
     );

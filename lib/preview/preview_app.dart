@@ -34,6 +34,8 @@ import '../features/verification/presentation/verification_page.dart';
 import '../widgets/coetus_mascot.dart';
 import 'preview_mode.dart';
 import 'preview_repositories.dart';
+import '../features/safety/presentation/safety_widgets.dart';
+import '../features/safety/presentation/moderation_page.dart';
 
 const previewScreens = <({String group, String name, String path})>[
   (
@@ -82,6 +84,8 @@ const previewScreens = <({String group, String name, String path})>[
   (group: 'Profil', name: 'Çalışmalarım', path: '/verification'),
   (group: 'Profil', name: 'Çalışma detayı', path: '/work-detail'),
   (group: 'Profil', name: 'Hesap silme onayı', path: '/delete-account'),
+  (group: 'Güvenlik', name: 'Engellenen kullanıcılar', path: '/blocked-users'),
+  (group: 'Güvenlik', name: 'Moderasyon', path: '/moderation'),
 ];
 
 class PreviewApp extends StatefulWidget {
@@ -279,6 +283,8 @@ class _PreviewAppState extends State<PreviewApp> {
     '/profile' => const SkillProfilePage(),
     '/profile/edit' => const EditProfilePage(),
     '/account' => const AuthProfilePage(),
+    '/blocked-users' => const BlockedUsersPage(),
+    '/moderation' => const ModerationPage(),
     '/verification' => const VerificationPage(),
     '/work-detail' => const EvidenceDetailsPage(
       verification: SkillVerification(

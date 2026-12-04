@@ -18,6 +18,57 @@ service cloud.firestore {
         request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
     }
 
+    function contentModerator() { return signedIn() && request.auth.token.get('contentModerator', false) == true &&
+      get(/databases/$(database)/documents/moderationAccess/$(request.auth.uid)).data.enabled == true; }
+    match /moderationAccess/{uid} {
+      allow get: if isOwner(uid);
+      allow write: if false;
+    }
+    function safetyState(uid) {
+      let path = /databases/$(database)/documents/userSafety/$(uid);
+      return exists(path) ? get(path).data : {};
+    }
+    function canInteract(a, b) {
+      let x = safetyState(a);
+      let y = safetyState(b);
+      return !x.get('restricted', false) && !y.get('restricted', false) &&
+        !(b in x.get('blockedUserIds', [])) && !(a in y.get('blockedUserIds', []));
+    }
+    function chatInteraction(chatId) {
+      let p = get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
+      return p.size() == 2 && canInteract(p[0],p[1]);
+    }
+    function settlementNotice() {
+      let d = request.resource.data;
+      let path = /databases/$(database)/documents/sessions/$(d.sessionId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return d.type == 'session_started' && d.targetRoute == '/exchange-detail' && d.targetId == d.sessionId &&
+        before.schemaVersion == 2 && request.auth.uid in before.participants && d.userId in before.participants &&
+        after.diff(before).affectedKeys().hasAny(['status','completionVotes','cancellationVotes','disputedBy','remindedAt']) &&
+        d.title in ['Takas tamamlandı','Takas iptal edildi','Yanıt süresi doldu','Takas yanıtını bekliyor','Takas için itiraz var','İptal isteği','Tamamlanma onayın bekleniyor'] &&
+        d.message in ['İlgili takası açıp yanıt verebilirsin. İtiraz yoksa ilk tamamlanma isteğinden 72 saat sonra süre dolar.',
+          '24 saatlik uzlaşma süresi başladı. Karşılıklı iptal ederseniz hemen, uzlaşma olmazsa süre sonunda kendi tokenlarınız iade edilir.',
+          'Kendi kilitlediğin ' + string(before.deposits[d.userId]) + ' token hesabına iade edildi.',
+          'Kendi kilitlediğin ' + string(before.deposits[d.userId]) + ' token hesabına iade edildi. Sessizlik onay veya referans sayılmaz.'];
+    }
+    match /userSafety/{uid} {
+      allow get: if isOwner(uid);
+      allow write: if false;
+    }
+    match /contentReports/{reportId} {
+      allow read: if contentModerator() || (signedIn() && resource.data.reporterId == request.auth.uid);
+      allow write: if false;
+      match /actions/{actionId} {
+        allow read: if contentModerator();
+        allow write: if false;
+      }
+    }
+    match /moderationOriginals/{id} {
+      allow read: if contentModerator();
+      allow write: if false;
+    }
+
     function immutableProfileFieldsUnchanged() {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
         'lastExchangeSessionId', 'signupRewardVersion', 'username', 'usernameChangedAt', 'accountDeletionPending', 'lockedCredits', 'credits', 'trustScore', 'verified', 'email', 'id', 'verificationCount', 'peerApprovalCount', 'portfolioSkillCounts', 'portfolioTrust'
@@ -100,6 +151,7 @@ service cloud.firestore {
           d.confirmedBy.toSet().size() == d.confirmedBy.size() &&
           d.confirmedBy.toSet().hasOnly(d.participants) && request.auth.uid in d.confirmedBy &&
           d.status == (d.confirmedBy.size() == 2 ? 'confirmed' : 'pending') && d.updatedAt == request.time &&
+          canInteract(d.participants[0], d.participants[1]) &&
           exists(/databases/$(database)/documents/users/$(d.participants[0])) &&
           exists(/databases/$(database)/documents/users/$(d.participants[1])) &&
           !exists(/databases/$(database)/documents/accountDeletions/$(d.participants[0])) &&
@@ -174,6 +226,7 @@ service cloud.firestore {
         m.status == 'pending' && m.participants == s.participants && m.deposits == s.deposits &&
         m.skillName == s.skill && m.credits == s.credits && s.credits == s.deposits[s.requesterId] &&
         !exists(/databases/$(database)/documents/accountDeletions/$(s.receiverId)) &&
+        canInteract(s.requesterId,s.receiverId) &&
         mutualSkill(s,s.participants[0],s.participants[1]) && mutualSkill(s,s.participants[1],s.participants[0]);
     }
     function voteAdded(before, after) {
@@ -193,6 +246,7 @@ service cloud.firestore {
       return before.schemaVersion == 2 && request.auth.uid in before.participants && after.updatedAt == request.time && (
         // Counterparty acceptance atomically locks both, with frozen offer terms.
         (before.status == 'requested' && before.receiverId == request.auth.uid && after.status == 'active' && after.funded == true &&
+          canInteract(before.requesterId,before.receiverId) &&
           changed.hasOnly(['status','funded','updatedAt']) &&
           get(/databases/$(database)/documents/matches/$(before.id)).data.status == 'pending' &&
           getAfter(/databases/$(database)/documents/matches/$(before.id)).data.status == 'accepted' &&
@@ -234,7 +288,10 @@ service cloud.firestore {
 
     // User profile root document.
     match /users/{userId} {
-      allow read: if signedIn() || (request.auth != null && request.auth.uid == userId);
+      // Enumeration goes through server-filtered discovery. Individual wallet
+      // reads remain available so blocked parties can settle existing deposits.
+      allow get: if signedIn() || (request.auth != null && request.auth.uid == userId);
+      allow list: if isOwner(userId);
 
       allow create: if isOwner(userId) &&
         request.resource.data.id == userId &&
@@ -308,6 +365,7 @@ service cloud.firestore {
       allow read: if isParticipant(resource.data.participants);
 
       allow create: if signedIn() && request.resource.data.schemaVersion == 2 &&
+        canInteract(request.resource.data.initiatorId,request.resource.data.recipientId) &&
         request.resource.data.keys().hasOnly(['id','schemaVersion','participants','initiatorId','recipientId','requesterName','receiverName','skillName','credits','deposits','status','createdAt','updatedAt']) &&
         request.resource.data.id == matchId && request.resource.data.initiatorId == request.auth.uid &&
         request.resource.data.recipientId != request.auth.uid && request.resource.data.status == 'pending' &&
@@ -315,6 +373,7 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/sessions/$(matchId)).data.requesterId == request.auth.uid;
 
       allow create: if signedIn() && request.resource.data.get('schemaVersion',0) != 2 && request.resource.data.requesterId == request.auth.uid &&
+        canInteract(request.resource.data.requesterId,request.resource.data.receiverId) &&
         request.resource.data.receiverId != request.auth.uid && request.resource.data.status == 'pending' &&
         request.resource.data.participants.toSet() == [request.resource.data.requesterId, request.resource.data.receiverId].toSet() &&
         (request.resource.data.get('schemaVersion',0) != 2 ||
@@ -378,7 +437,7 @@ service cloud.firestore {
       function activeScheduleParticipants() {
         let c = get(/databases/$(database)/documents/chats/$(chatId)).data;
         let s = getAfter(/databases/$(database)/documents/sessions/$(chatId)).data;
-        return isParticipant(c.participants) && c.sessionId == chatId &&
+        return isParticipant(c.participants) && c.sessionId == chatId && chatInteraction(chatId) &&
           c.participants.size() == 2 && c.participants[0] != c.participants[1] &&
           s.schemaVersion == 2 && s.funded == true && s.status == 'active' &&
           s.participants.toSet() == c.participants.toSet();
@@ -427,6 +486,7 @@ service cloud.firestore {
         let c = getAfter(/databases/$(database)/documents/profileConnections/$(chatId)).data;
         let d = request.resource.data;
         return c.status == 'confirmed' && d.participants == c.participants && request.auth.uid in c.participants &&
+          canInteract(c.participants[0],c.participants[1]) &&
           d.keys().hasOnly(['id', 'participants', 'participantNames', 'kind', 'credits', 'status', 'createdAt', 'updatedAt']) &&
           d.id == chatId && d.kind == 'in_person' && d.credits == 0 && d.status == 'active' &&
           d.createdAt == request.time && d.updatedAt == request.time;
@@ -434,9 +494,20 @@ service cloud.firestore {
       allow create: if signedIn() && chatId.matches('^face_.*') && confirmedConnectionChat();
       allow create: if signedIn() && !chatId.matches('^face_.*') &&
         request.resource.data.participants is list &&
+        request.resource.data.participants.size() == 2 &&
+        canInteract(request.resource.data.participants[0],request.resource.data.participants[1]) &&
         request.auth.uid in request.resource.data.participants;
 
+      function settlementChatUpdate() {
+        let before = get(/databases/$(database)/documents/sessions/$(chatId)).data;
+        let after = getAfter(/databases/$(database)/documents/sessions/$(chatId)).data;
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']) &&
+          before.schemaVersion == 2 && request.auth.uid in before.participants &&
+          before.status != after.status && request.resource.data.status == after.status &&
+          after.updatedAt == request.time && request.resource.data.updatedAt == request.time;
+      }
       allow update: if isParticipant(resource.data.participants) &&
+        (chatInteraction(chatId) || settlementChatUpdate()) &&
         request.resource.data.participants == resource.data.participants &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'lastMessage',
@@ -458,6 +529,7 @@ service cloud.firestore {
           let path = /databases/$(database)/documents/chats/$(chatId)/schedule/current;
           let s = getAfter(path).data;
           return activeScheduleParticipants() &&
+            d.text == 'Yeni takas zamanı önerildi.' &&
             d.keys().hasOnly(['id', 'senderId', 'text', 'type', 'scheduleVersion', 'scheduledFor', 'readBy', 'createdAt']) &&
             d.id == messageId && d.readBy == [request.auth.uid] &&
             d.createdAt == request.time && s.messageId == messageId &&
@@ -469,11 +541,13 @@ service cloud.firestore {
         allow read: if isChatParticipant(chatId);
 
         allow create: if isChatParticipant(chatId) &&
+          chatInteraction(chatId) &&
           request.resource.data.senderId == request.auth.uid &&
           request.resource.data.text is string &&
           (request.resource.data.get('type', 'text') == 'schedule'
             ? validScheduleMessage()
-            : !request.resource.data.keys().hasAny(['scheduleVersion', 'scheduledFor']));
+            : request.resource.data.get('type','text') == 'text' &&
+              !request.resource.data.keys().hasAny(['scheduleVersion', 'scheduledFor']));
 
         allow update: if isChatParticipant(chatId) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']);
@@ -485,11 +559,14 @@ service cloud.firestore {
     match /notifications/{notificationId} {
       allow read: if signedIn() && resource.data.userId == request.auth.uid;
       allow create: if signedIn() && notificationId.matches('^face_.*') &&
+        canInteract(request.auth.uid,request.resource.data.userId) &&
         request.resource.data.keys().hasOnly(['userId', 'senderId', 'type', 'title', 'message', 'targetRoute', 'targetId', 'read', 'createdAt']) &&
         request.resource.data.senderId == request.auth.uid && request.resource.data.userId != request.auth.uid &&
         request.resource.data.type == 'profile_connection' && request.resource.data.targetRoute == '/find-profile' &&
         request.resource.data.targetId == request.auth.uid && request.resource.data.read == false && request.resource.data.createdAt == request.time;
       allow create: if signedIn() && !notificationId.matches('^face_.*') &&
+        (request.resource.data.userId == request.auth.uid ||
+          canInteract(request.auth.uid,request.resource.data.userId) || settlementNotice()) &&
         (request.resource.data.userId == request.auth.uid ||
          request.resource.data.senderId == request.auth.uid);
       allow update: if signedIn() && resource.data.userId == request.auth.uid;

@@ -1,6 +1,7 @@
 import 'package:coetus/core/text/skill_normalization.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
 import 'package:coetus/features/auth/domain/models/app_user.dart';
 
@@ -67,27 +68,39 @@ class FirebaseProfileRepository implements ProfileRepository {
       return [];
     }
 
-    final snapshot = await _firestore.collection('users').limit(limit).get();
     final profiles = <ProfileData>[];
+    String? cursor;
+    var pages = 0;
+    do {
+      final result = await FirebaseFunctions.instanceFor(region: 'europe-west1')
+          .httpsCallable('discoverProfiles')
+          .call({'limit': limit.clamp(1, 50), 'cursor': ?cursor});
+      final response = Map<String, dynamic>.from(result.data as Map);
+      for (final item in response['profiles'] as List) {
+        final data = Map<String, dynamic>.from(item as Map);
+        profiles.add(
+          ProfileData(
+            user: AppUser.fromMap(data),
+            teachSkills: (data['teachSkills'] as List)
+                .map(
+                  (s) =>
+                      SkillModel.fromMap(Map<String, dynamic>.from(s as Map)),
+                )
+                .toList(),
+            learnSkills: (data['learnSkills'] as List)
+                .map(
+                  (s) =>
+                      SkillModel.fromMap(Map<String, dynamic>.from(s as Map)),
+                )
+                .toList(),
+            availabilitySlots: _readAvailabilitySlots(data),
+          ),
+        );
+      }
+      cursor = response['nextCursor'] as String?;
+    } while (cursor != null && profiles.length < limit && ++pages < 3);
 
-    for (final doc in snapshot.docs) {
-      if (doc.id == currentUserId) continue;
-
-      final userDoc = _firestore.collection('users').doc(doc.id);
-      final teachSkills = await _readSkills(userDoc.collection('teachSkills'));
-      final learnSkills = await _readSkills(userDoc.collection('learnSkills'));
-
-      profiles.add(
-        ProfileData(
-          user: AppUser.fromMap({'id': doc.id, ...doc.data()}),
-          teachSkills: teachSkills,
-          learnSkills: learnSkills,
-          availabilitySlots: _readAvailabilitySlots(doc.data()),
-        ),
-      );
-    }
-
-    return profiles;
+    return profiles.take(limit).toList();
   }
 
   @override

@@ -1,4 +1,5 @@
 import 'package:coetus/preview/preview_mode.dart';
+import 'package:coetus/features/safety/presentation/safety_widgets.dart';
 import 'package:coetus/preview/preview_media.dart';
 import 'package:coetus/features/community/community.dart';
 import 'package:flutter/material.dart';
@@ -496,6 +497,14 @@ class _PortfolioEntryActionsState extends State<PortfolioEntryActions> {
       onPressed: _busy
           ? null
           : () async {
+              if (!own) {
+                await showReportDialog(
+                  context,
+                  type: 'portfolio',
+                  targetId: widget.entry.id,
+                );
+                return;
+              }
               var reason = '';
               final result = await showDialog<String>(
                 context: context,

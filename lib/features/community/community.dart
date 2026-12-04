@@ -1,5 +1,6 @@
 import 'package:coetus/preview/preview_media.dart';
 import 'package:coetus/preview/preview_mode.dart';
+import 'package:coetus/features/safety/presentation/safety_widgets.dart';
 import 'package:coetus/core/text/skill_normalization.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -69,108 +70,132 @@ class _CommunityFeedState extends State<CommunityFeed> {
 
   @override
   Widget build(BuildContext context) => PreviewMode.enabled
-      ? SliverList.list(
-          children: [
-            for (final name in ['Ece', 'Deniz'])
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: CommunityPost(
-                  postId: 'preview-post',
-                  data: {
-                    'authorId': name == 'Deniz'
-                        ? PreviewMode.userId
-                        : 'preview-partner',
-                    'authorName': name,
-                    'skillId': 'gitar',
-                    'skillName': 'Gitar',
-                    'caption':
-                        'Bugün yeni bir akor dizisi öğrendim. Birlikte çalışmak isteyen var mı?',
-                    'likeCount': 12,
-                    'commentCount': 2,
-                    'media': {
-                      'path': 'preview-media',
-                      'contentType': 'image/jpeg',
-                    },
-                  },
-                  score: 94,
-                  onLearn: () => widget.onLearn('preview-partner', 'gitar'),
-                  onProfile: () => widget.onProfile('preview-partner', 'gitar'),
-                ),
-              ),
-          ],
+      ? SafetyScope(
+          builder: (context, safety) => SliverList.list(
+            children: [
+              for (final name in ['Ece', 'Deniz'])
+                if (safety?.canInteract(
+                      name == 'Deniz' ? PreviewMode.userId : 'preview-partner',
+                    ) ==
+                    true)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: CommunityPost(
+                      postId: 'preview-post',
+                      data: {
+                        'authorId': name == 'Deniz'
+                            ? PreviewMode.userId
+                            : 'preview-partner',
+                        'authorName': name,
+                        'skillId': 'gitar',
+                        'skillName': 'Gitar',
+                        'caption':
+                            'Bugün yeni bir akor dizisi öğrendim. Birlikte çalışmak isteyen var mı?',
+                        'likeCount': 12,
+                        'commentCount': 2,
+                        'media': {
+                          'path': 'preview-media',
+                          'contentType': 'image/jpeg',
+                        },
+                      },
+                      score: 94,
+                      onLearn: () => widget.onLearn('preview-partner', 'gitar'),
+                      onProfile: () =>
+                          widget.onProfile('preview-partner', 'gitar'),
+                    ),
+                  ),
+            ],
+          ),
         )
-      : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: _stream,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
+      : SafetyScope(
+          builder: (context, safety) {
+            if (safety == null) {
               return const SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.all(20),
                   child: Text(
-                    'Paylaşımlar yüklenemedi. Bağlantını ve Firebase yayın ayarlarını kontrol et.',
+                    'Güvenlik durumu yükleniyor. Bağlantı sorunu varsa ekranı yeniden aç.',
                   ),
                 ),
               );
             }
-            if (!snapshot.hasData) {
-              return const SliverToBoxAdapter(
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-            final docs = snapshot.data!.docs.where((d) {
-              final p = d.data();
-              final searchable = normalizeText(
-                '${p['caption']} ${p['authorName']} ${p['skillName']}',
-              );
-              return searchable.contains(normalizeText(widget.query)) &&
-                  (widget.skill == null ||
-                      skillKey(p['skillName'] as String? ?? '') ==
-                          skillKey(widget.skill!));
-            }).toList();
-            return SliverList(
-              delegate: SliverChildBuilderDelegate((context, i) {
-                if (i == docs.length) {
-                  return Column(
-                    children: [
-                      if (docs.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Text(
-                            'Henüz paylaşım yok. Öğrendiğin veya ürettiğin bir şeyi paylaş!',
-                          ),
-                        ),
-                      if (snapshot.data!.docs.length >= _limit)
-                        TextButton(
-                          onPressed: () => setState(() {
-                            _limit += 20;
-                            _listen();
-                          }),
-                          child: const Text('Daha fazla göster'),
-                        ),
-                      const SizedBox(height: 20),
-                    ],
+            return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: _stream,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Text(
+                        'Paylaşımlar yüklenemedi. Bağlantını ve Firebase yayın ayarlarını kontrol et.',
+                      ),
+                    ),
                   );
                 }
-                final d = docs[i];
-                final p = d.data();
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: CommunityPost(
-                    key: ValueKey(d.id),
-                    postId: d.id,
-                    data: p,
-                    score: widget.scores[p['authorId']],
-                    onLearn: () => widget.onLearn(
-                      p['authorId'] as String,
-                      p['skillId'] as String,
-                    ),
-                    onProfile: () => widget.onProfile(
-                      p['authorId'] as String,
-                      p['skillId'] as String,
-                    ),
-                  ),
+                if (!snapshot.hasData) {
+                  return const SliverToBoxAdapter(
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                final docs = snapshot.data!.docs.where((d) {
+                  final p = d.data();
+                  if (!safety.canInteract(p['authorId'] as String? ?? '')) {
+                    return false;
+                  }
+                  final searchable = normalizeText(
+                    '${p['caption']} ${p['authorName']} ${p['skillName']}',
+                  );
+                  return searchable.contains(normalizeText(widget.query)) &&
+                      (widget.skill == null ||
+                          skillKey(p['skillName'] as String? ?? '') ==
+                              skillKey(widget.skill!));
+                }).toList();
+                return SliverList(
+                  delegate: SliverChildBuilderDelegate((context, i) {
+                    if (i == docs.length) {
+                      return Column(
+                        children: [
+                          if (docs.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Text(
+                                'Henüz paylaşım yok. Öğrendiğin veya ürettiğin bir şeyi paylaş!',
+                              ),
+                            ),
+                          if (snapshot.data!.docs.length >= _limit)
+                            TextButton(
+                              onPressed: () => setState(() {
+                                _limit += 20;
+                                _listen();
+                              }),
+                              child: const Text('Daha fazla göster'),
+                            ),
+                          const SizedBox(height: 20),
+                        ],
+                      );
+                    }
+                    final d = docs[i];
+                    final p = d.data();
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: CommunityPost(
+                        key: ValueKey(d.id),
+                        postId: d.id,
+                        data: p,
+                        score: widget.scores[p['authorId']],
+                        onLearn: () => widget.onLearn(
+                          p['authorId'] as String,
+                          p['skillId'] as String,
+                        ),
+                        onProfile: () => widget.onProfile(
+                          p['authorId'] as String,
+                          p['skillId'] as String,
+                        ),
+                      ),
+                    );
+                  }, childCount: docs.length + 1),
                 );
-              }, childCount: docs.length + 1),
+              },
             );
           },
         );
@@ -261,8 +286,14 @@ class _CommunityPostState extends State<CommunityPost> {
                 ),
                 if (widget.score != null)
                   Chip(
-                    label: Text('%${widget.score} uyum'),
+                    label: Text('%${widget.score}'),
                     backgroundColor: CoetusPalette.lime,
+                  ),
+                if (!own)
+                  SafetyMenu(
+                    userId: p['authorId'] as String,
+                    type: 'post',
+                    targetId: widget.postId,
                   ),
               ],
             ),
@@ -477,49 +508,91 @@ class _CommunityCommentsState extends State<CommunityComments> {
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
             Expanded(
-              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: PreviewMode.enabled
-                    ? null
-                    : _comments
-                          .orderBy('createdAt', descending: true)
-                          .limit(100)
-                          .snapshots(),
-                builder: (context, s) {
-                  if (PreviewMode.enabled) {
-                    return ListView(
-                      children: [
-                        const ListTile(
-                          title: Text('Ece'),
-                          subtitle: Text('Birlikte çalışmak çok keyifliydi!'),
-                        ),
-                        for (final text in _previewComments)
-                          ListTile(
-                            title: const Text('Deniz'),
-                            subtitle: Text(text),
-                          ),
-                      ],
+              child: SafetyScope(
+                builder: (context, safety) {
+                  if (safety == null && !PreviewMode.enabled) {
+                    return const Center(
+                      child: Text(
+                        'Güvenlik durumu yüklenemedi. Ekranı yeniden aç.',
+                      ),
                     );
                   }
-                  if (s.hasError) {
-                    return const Center(child: Text('Yorumlar yüklenemedi.'));
-                  }
-                  if (!s.hasData) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  if (s.data!.docs.isEmpty) {
-                    return const Center(child: Text('İlk yorumu sen yaz.'));
-                  }
-                  return ListView(
-                    children: s.data!.docs
-                        .map(
-                          (d) => ListTile(
-                            title: Text(
-                              d.data()['authorName'] as String? ?? 'Kullanıcı',
-                            ),
-                            subtitle: Text(d.data()['text'] as String? ?? ''),
-                          ),
-                        )
-                        .toList(),
+                  return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: PreviewMode.enabled
+                        ? null
+                        : _comments
+                              .orderBy('createdAt', descending: true)
+                              .limit(100)
+                              .snapshots(),
+                    builder: (context, s) {
+                      if (PreviewMode.enabled) {
+                        return ListView(
+                          children: [
+                            if (safety?.canInteract('preview-partner') == true)
+                              ListTile(
+                                title: Text('Ece'),
+                                subtitle: Text(
+                                  'Birlikte çalışmak çok keyifliydi!',
+                                ),
+                                trailing: SafetyMenu(
+                                  userId: 'preview-partner',
+                                  type: 'comment',
+                                  targetId: 'preview-comment',
+                                  parentId: widget.postId,
+                                ),
+                              ),
+                            for (final text in _previewComments)
+                              ListTile(
+                                title: const Text('Deniz'),
+                                subtitle: Text(text),
+                              ),
+                          ],
+                        );
+                      }
+                      if (s.hasError) {
+                        return const Center(
+                          child: Text('Yorumlar yüklenemedi.'),
+                        );
+                      }
+                      if (!s.hasData) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      if (s.data!.docs.isEmpty) {
+                        return const Center(child: Text('İlk yorumu sen yaz.'));
+                      }
+                      return ListView(
+                        children: s.data!.docs
+                            .where(
+                              (d) =>
+                                  safety?.canInteract(
+                                    d.data()['authorId'] as String? ?? '',
+                                  ) ==
+                                  true,
+                            )
+                            .map(
+                              (d) => ListTile(
+                                trailing:
+                                    d.data()['authorId'] ==
+                                        FirebaseAuth.instance.currentUser?.uid
+                                    ? null
+                                    : SafetyMenu(
+                                        userId: d.data()['authorId'] as String,
+                                        type: 'comment',
+                                        targetId: d.id,
+                                        parentId: widget.postId,
+                                      ),
+                                title: Text(
+                                  d.data()['authorName'] as String? ??
+                                      'Kullanıcı',
+                                ),
+                                subtitle: Text(
+                                  d.data()['text'] as String? ?? '',
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      );
+                    },
                   );
                 },
               ),

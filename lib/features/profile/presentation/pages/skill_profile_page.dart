@@ -7,6 +7,7 @@ import 'package:coetus/features/verification/presentation/verification_page.dart
 import 'package:coetus/widgets/coetus_delete_dialog.dart';
 import 'package:coetus/widgets/coetus_mascot.dart';
 import 'package:flutter/material.dart';
+import 'package:coetus/features/safety/presentation/safety_widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../app/theme/coetus_tokens.dart';
@@ -399,6 +400,7 @@ class _SkillProfilePageState extends State<SkillProfilePage> {
                           ),
                           const SizedBox(height: 12),
                           _buildLogoutButton(),
+                          const SafetySettingsLinks(),
                           const SizedBox(height: 8),
                           DeleteAccountButton(enabled: !_isSigningOut),
                         ],

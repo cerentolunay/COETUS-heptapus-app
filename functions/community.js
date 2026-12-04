@@ -6,6 +6,7 @@ const { validMedia } = require('./verification_policy');
 const db = getFirestore();
 const options = { region: 'europe-west1', maxInstances: 10, invoker: 'public' };
 const {requireActiveAccount: uidOf,requireUsableProfile}=require('./account_guard');
+const {requireInteraction,quarantinePath}=require('./safety_guard');
 
 function id(value) {
   if (typeof value !== 'string' || !value || value.length > 200 || value.includes('/'))
@@ -64,6 +65,7 @@ exports.publishCommunityPost = onCall(options, async r => {
     }
     if (!skill.exists || !user.exists) throw new HttpsError('failed-precondition', 'Önce öğrettiğin yeteneği profiline ekle.');
     requireUsableProfile(user.data());
+    await requireInteraction(tx,uid);
     tx.create(ref, { authorId: uid, authorName: user.data().displayName || user.data().name || 'Kullanıcı',
       authorPhotoUrl: user.data().photoUrl || '', skillId, skillName: skill.data().name, caption, media,
       status: 'published', likeCount: 0, commentCount: 0, supportTotal: 0, createdAt: FieldValue.serverTimestamp() });
@@ -79,6 +81,7 @@ exports.setCommunityLike = onCall(options, async r => {
     requireUsableProfile(actor.data());
     const p = published(post);
     if (previous.exists === r.data.liked) return { liked: previous.exists };
+    if (r.data.liked) await requireInteraction(tx,uid,p.authorId);
     if (r.data.liked) tx.create(like, { userId: uid, createdAt: FieldValue.serverTimestamp() });
     else tx.delete(like);
     tx.update(ref, { likeCount: Math.max(0, p.likeCount + (r.data.liked ? 1 : -1)) });
@@ -97,6 +100,7 @@ exports.addCommunityComment = onCall(options, async r => {
     }
     if (!user.exists) throw new HttpsError('failed-precondition', 'Önce profilini tamamla.');
     requireUsableProfile(user.data());
+    await requireInteraction(tx,uid,p.authorId);
     tx.create(comment, { authorId: uid, authorName: user.data().displayName || user.data().name || 'Kullanıcı',
       text, createdAt: FieldValue.serverTimestamp() });
     tx.update(ref, { commentCount: p.commentCount + 1 });
@@ -119,6 +123,7 @@ exports.supportCommunityPost = onCall(options, async r => {
     const postRef = db.doc(`communityPosts/${postId}`);
     const post = await tx.get(postRef), p = published(post);
     if (p.authorId === uid) throw new HttpsError('failed-precondition', 'Kendi paylaşımına token gönderemezsin.');
+    await requireInteraction(tx,uid,p.authorId);
     const senderRef = db.doc(`users/${uid}`), receiverRef = db.doc(`users/${p.authorId}`);
     const [sender, receiver] = await Promise.all([tx.get(senderRef), tx.get(receiverRef)]);
     if (!sender.exists || !receiver.exists) throw new HttpsError('not-found', 'Profil bulunamadı.');
@@ -142,6 +147,9 @@ exports.deleteCommunityPost = onCall(options, async r => {
     tx.update(ref, { status: 'deleted', deletedAt: FieldValue.serverTimestamp() });
     return doc.data().media?.path;
   });
-  if (path) await getStorage().bucket().file(path).delete({ ignoreNotFound: true });
+  if (path) {
+    await getStorage().bucket().file(path).delete({ ignoreNotFound: true });
+    await getStorage().bucket().file(quarantinePath(uid,path)).delete({ignoreNotFound:true});
+  }
   return { deleted: true };
 });

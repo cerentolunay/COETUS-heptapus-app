@@ -3,6 +3,7 @@ const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const db = getFirestore(), options = { region: 'europe-west1', maxInstances: 10, invoker: 'public' };
 const {requireActiveAccount: uidOf,requireUsableProfile}=require('./account_guard');
+const {requireInteraction}=require('./safety_guard');
 
 function id(value) {
   if (typeof value !== 'string' || !value || value.length > 200 || value.includes('/'))
@@ -34,6 +35,7 @@ exports.acceptLearningOffer = onCall(options, async r => {
     if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 10000)
       throw new HttpsError('failed-precondition', 'Oturumun token bedeli geçersiz.');
     const studentRef = db.doc(`users/${id(m.requesterId)}`), teacherRef = db.doc(`users/${uid}`);
+    await requireInteraction(tx,uid,m.requesterId);
     const [student, teacher] = await Promise.all([tx.get(studentRef), tx.get(teacherRef)]);
     const available = credits(student); credits(teacher);
     if (available < amount) throw new HttpsError('failed-precondition', 'Öğrencinin yeterli tokenı yok. Teklif için henüz token kesilmedi.');

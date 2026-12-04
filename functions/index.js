@@ -8,6 +8,7 @@ initializeApp();
 const db = getFirestore();
 const options = { region: 'europe-west1', maxInstances: 10, invoker: 'public' };
 const {requireActiveAccount: uidOf,requireUsableProfile}=require('./account_guard');
+const {requireInteraction,quarantinePath}=require('./safety_guard');
 
 function text(v, max = 1000) { return typeof v === 'string' ? v.trim().slice(0, max) : ''; }
 function id(v) { if (typeof v !== 'string' || !v || v.length > 200 || v.includes('/')) throw new HttpsError('invalid-argument', 'Geçersiz kayıt.'); return v; }
@@ -38,6 +39,7 @@ exports.submitSkillEvidence = onCall(options, async r => {
     }
     if (!user.exists || !skill.exists) throw new HttpsError('not-found', 'Önce yeteneğini profiline ekle.');
     requireUsableProfile(user.data());
+    await requireInteraction(tx,uid);
     const counts = {...(user.data().portfolioSkillCounts || {})}, countKey = key(skillId);
     const before = portfolioContribution(counts);
     if (files.length) counts[countKey] = (counts[countKey] || 0) + 1;
@@ -57,21 +59,16 @@ exports.deletePortfolioEntry = onCall(options, async r => {
     const p = entry.data(); if (p.status === 'deleted') return p.files || [];
     requireUsableProfile(user.data());
     const counts = {...(user.data().portfolioSkillCounts || {})}, countKey = key(p.skillId), before = portfolioContribution(counts);
-    if (p.files.length) counts[countKey] = Math.max(0,(counts[countKey] || 0)-1);
+    if (p.files.length && p.status === 'published') counts[countKey] = Math.max(0,(counts[countKey] || 0)-1);
     tx.update(ref,{status:'deleted',deletedAt:FieldValue.serverTimestamp()});
     tx.update(userRef,{portfolioSkillCounts:counts,portfolioTrust:portfolioContribution(counts),trustScore:Math.max(0,(user.data().trustScore || 0)+portfolioContribution(counts)-before)});
     return p.files;
   });
-  for (const file of files) await getStorage().bucket().file(file.path).delete({ignoreNotFound:true});
+  for (const file of files) {
+    await getStorage().bucket().file(file.path).delete({ignoreNotFound:true});
+    await getStorage().bucket().file(quarantinePath(uid,file.path)).delete({ignoreNotFound:true});
+  }
   return {deleted:true};
-});
-exports.reportPortfolioEntry = onCall(options, async r => {
-  const uid = await uidOf(r), entryId = id(r.data?.entryId), reason = text(r.data.reason,500);
-  if (reason.length < 10) throw new HttpsError('invalid-argument','Şikâyet nedenini en az 10 karakterle anlat.');
-  const entry = await db.doc(`skillVerifications/${entryId}`).get();
-  if (!entry.exists || entry.data().status !== 'published') throw new HttpsError('not-found','Çalışma bulunamadı.');
-  await db.doc(`contentReports/${key(uid,entryId)}`).set({reporterId:uid,entryId,ownerId:entry.data().ownerId,reason,status:'open',createdAt:FieldValue.serverTimestamp()});
-  return {reported:true};
 });
 // Keep old clients from requesting a manual approval or receiving a misleading badge.
 exports.reviewSkillEvidence = onCall(options, async r => { await uidOf(r); throw new HttpsError('failed-precondition','Manuel doğrulama kaldırıldı. Çalışmalar doğrudan portföyde yayımlanır.'); });
@@ -80,6 +77,7 @@ Object.assign(exports, require('./community'));
 Object.assign(exports, require('./learning'));
 
 Object.assign(exports,require('./account_deletion'));
+Object.assign(exports,require('./moderation'));
 
 const {onDocumentWritten} = require('firebase-functions/v2/firestore');
 const {onSchedule} = require('firebase-functions/v2/scheduler');
