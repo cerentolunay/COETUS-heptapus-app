@@ -18,7 +18,7 @@ const check=(name,fn)=>test(name,{skip:!enabled},fn);
 const client=uid=>env.authenticatedContext(uid).firestore();
 const timeout=require('./mutual_timeout');
 async function seed(){
-  for(const uid of ['a','b','outsider'])await db.doc('users/'+uid).set({id:uid,email:uid+'@example.test',credits:200,lockedCredits:0,signupRewardVersion:2});
+  for(const uid of ['a','b','outsider'])await db.doc('users/'+uid).set({id:uid,credits:200,lockedCredits:0,signupRewardVersion:2});
   for(const [uid,kind,id,name,level] of [['a','teachSkills','python','Python',4],['a','learnSkills','guitar','Gitar',1],['b','teachSkills','guitar','Gitar',6],['b','learnSkills','python','Python',1]])
     await db.doc(`users/${uid}/${kind}/${id}`).set({id,name,normalizedName:name.toLowerCase(),level});
 }

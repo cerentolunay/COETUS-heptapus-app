@@ -178,9 +178,6 @@ class FirebaseExchangeRepository implements ExchangeRepository {
 String _readUserName(DocumentSnapshot<Map<String, dynamic>> snapshot) {
   final data = snapshot.data();
   final name =
-      data?['displayName'] as String? ??
-      data?['name'] as String? ??
-      data?['email'] as String? ??
-      '';
-  return name.trim().isEmpty ? 'Kullanici' : name.trim();
+      data?['displayName'] as String? ?? data?['name'] as String? ?? '';
+  return name.trim().isEmpty ? 'Kullanıcı' : name.trim();
 }
