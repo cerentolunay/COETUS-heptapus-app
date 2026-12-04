@@ -19,7 +19,7 @@ const request=(uid,data,mod=false)=>({auth:{uid,token:{contentModerator:mod}},da
 const client=(uid,mod=false)=>env.authenticatedContext(uid,{contentModerator:mod}).firestore();
 async function seed(){
   for(const uid of ['a','b','other','mod']){
-    await db.doc(`users/${uid}`).set({id:uid,displayName:uid,email:`${uid}@example.test`,credits:200,lockedCredits:0,trustScore:0,portfolioSkillCounts:{}});
+    await db.doc(`users/${uid}`).set({id:uid,displayName:uid,credits:200,lockedCredits:0,trustScore:0,portfolioSkillCounts:{}});
     await db.doc(`users/${uid}/teachSkills/skill`).set({id:'skill',name:'Python',normalizedName:'python',level:3});
     await db.doc(`users/${uid}/learnSkills/skill`).set({id:'skill',name:'Python',normalizedName:'python',level:1});
   }

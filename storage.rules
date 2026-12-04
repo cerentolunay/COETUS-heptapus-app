@@ -9,8 +9,9 @@ service firebase.storage {
         firestore.get(/databases/(default)/documents/moderationAccess/$(request.auth.uid)).data.enabled == true;
       allow write: if false;
     }
-    function approved(requestId) {
+    function approved(uid, requestId) {
       return firestore.exists(/databases/(default)/documents/skillVerifications/$(requestId)) &&
+        firestore.get(/databases/(default)/documents/skillVerifications/$(requestId)).data.ownerId == uid &&
         firestore.get(/databases/(default)/documents/skillVerifications/$(requestId)).data.status == 'approved';
     }
     match /profilePhotos/{uid}/{filename} {
@@ -46,8 +47,12 @@ service firebase.storage {
         firestore.get(/databases/(default)/documents/skillVerifications/$(entryId)).data.status == 'deleted');
     }
     match /verificationEvidence/{uid}/{requestId}/{filename} {
-      allow read: if owner(uid) || reviewer() || (activeAccount() && approved(requestId));
-      allow create: if resource == null && owner(uid) && request.resource.size > 0 && (
+      allow read: if owner(uid) || reviewer() || (activeAccount() && approved(uid, requestId));
+      allow create: if resource == null && owner(uid) &&
+        (!firestore.exists(/databases/(default)/documents/skillVerifications/$(requestId)) ||
+          (firestore.get(/databases/(default)/documents/skillVerifications/$(requestId)).data.ownerId == uid &&
+           firestore.get(/databases/(default)/documents/skillVerifications/$(requestId)).data.status == 'pending')) &&
+        request.resource.size > 0 && (
         request.resource.contentType.matches('image/(jpeg|png|webp)') && request.resource.size <= 10 * 1024 * 1024);
       allow update: if false;
       allow delete: if owner(uid) && (

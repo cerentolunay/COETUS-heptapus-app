@@ -80,7 +80,8 @@ class ProfileCompletionService {
     }
     batch.set(userRef, {
       if (!snapshot.exists) 'id': user.uid,
-      if (!snapshot.exists) 'email': user.email ?? '',
+      if (snapshot.data()?.containsKey('email') == true)
+        'email': FieldValue.delete(),
       if (!snapshot.exists) 'createdAt': FieldValue.serverTimestamp(),
       'displayName': displayName.trim(),
       'name': displayName.trim(),
@@ -92,6 +93,10 @@ class ProfileCompletionService {
       'learnSkillNames': learnNames.where((n) => n.isNotEmpty).toList(),
       'profileCompleted': true,
       'onboardingVersion': 2,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    batch.set(userRef.collection('private').doc('account'), {
+      'email': user.email ?? '',
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
     // Completion and chosen skills commit together; a failed save cannot mark an incomplete setup as finished.

@@ -39,7 +39,7 @@ class FirebaseProfileRepository implements ProfileRepository {
 
     final user = AppUser.fromMap({
       'id': firebaseUser.uid,
-      'email': data['email'] ?? firebaseUser.email ?? '',
+      'email': firebaseUser.email ?? '',
       'displayName':
           data['displayName'] ?? data['name'] ?? firebaseUser.displayName ?? '',
       'name': data['name'] ?? firebaseUser.displayName ?? '',

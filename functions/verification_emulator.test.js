@@ -621,7 +621,7 @@ emulatorTest('new reward version grants exactly 200 once across concurrent login
   const {serverTimestamp,runTransaction}=require('firebase/firestore');
   const client=env.authenticatedContext('new-200').firestore();
   const user=doc(client,'users/new-200'),receipt=doc(client,'users/new-200/rewards/welcome');
-  await assertSucceeds(setDoc(user,{id:'new-200',email:'new@example.test',credits:0,signupRewardVersion:2}));
+  await assertSucceeds(setDoc(user,{id:'new-200',credits:0,signupRewardVersion:2}));
   const grant=()=>runTransaction(client,async tx=>{
     if((await tx.get(receipt)).exists())return false;
     const profile=await tx.get(user);
@@ -656,7 +656,7 @@ emulatorTest('reward migration preserves old grants and prevents version switchi
   assert.equal((await db.doc('users/old-50').get()).data().credits,37);
   const fresh=env.authenticatedContext('fresh-200').firestore();
   const user=doc(fresh,'users/fresh-200'),receipt=doc(fresh,'users/fresh-200/rewards/welcome');
-  await setDoc(user,{id:'fresh-200',email:'fresh@example.test',credits:0,signupRewardVersion:2});
+  await setDoc(user,{id:'fresh-200',credits:0,signupRewardVersion:2});
   for(const amount of [20,50,70,199,201,400]) {
     const batch=writeBatch(fresh);batch.set(receipt,{amount,createdAt:serverTimestamp()});
     batch.update(user,{credits:amount});await assertFails(batch.commit());

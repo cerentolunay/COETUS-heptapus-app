@@ -143,15 +143,23 @@ class FirebaseAuthRepository implements AuthRepository {
           final existing = await tx.get(userDoc);
           if (!existing.exists) {
             tx.set(userDoc, {
-              ...profile.toMap(),
+              ...(profile.toMap()..remove('email')),
               'signupRewardVersion': WelcomeGiftService.rewardVersion,
               'createdAt': FieldValue.serverTimestamp(),
               'updatedAt': FieldValue.serverTimestamp(),
             });
           } else {
             // Repeated email/Google callbacks never reset credits or profile data.
-            tx.update(userDoc, {'updatedAt': FieldValue.serverTimestamp()});
+            tx.update(userDoc, {
+              if (existing.data()!.containsKey('email'))
+                'email': FieldValue.delete(),
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
           }
+          tx.set(userDoc.collection('private').doc('account'), {
+            'email': profile.email,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
         })
         .timeout(_requestTimeout);
     await WelcomeGiftService(
@@ -160,8 +168,8 @@ class FirebaseAuthRepository implements AuthRepository {
     final snapshot = await userDoc.get().timeout(_requestTimeout);
     return AppUser.fromMap({
       'id': profile.id,
-      'email': profile.email,
       ...?snapshot.data(),
+      'email': profile.email,
     });
   }
 
@@ -171,12 +179,14 @@ class FirebaseAuthRepository implements AuthRepository {
     }
 
     final userDoc = _firestore.collection('users').doc(firebaseUser.uid);
-    var snapshot = await userDoc.get().timeout(_requestTimeout);
+    final snapshot = await userDoc.get().timeout(_requestTimeout);
     if (snapshot.exists) {
-      await WelcomeGiftService(
-        _firestore,
-      ).claim(firebaseUser.uid).timeout(_requestTimeout);
-      snapshot = await userDoc.get().timeout(_requestTimeout);
+      return _syncUserProfile(
+        _buildProfile(
+          user: firebaseUser,
+          fallbackName: firebaseUser.displayName ?? '',
+        ),
+      );
     }
     final data = snapshot.data();
 

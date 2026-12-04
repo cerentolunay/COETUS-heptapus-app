@@ -71,8 +71,11 @@ service cloud.firestore {
 
     function immutableProfileFieldsUnchanged() {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-        'lastExchangeSessionId', 'signupRewardVersion', 'username', 'usernameChangedAt', 'accountDeletionPending', 'lockedCredits', 'credits', 'trustScore', 'verified', 'email', 'id', 'verificationCount', 'peerApprovalCount', 'portfolioSkillCounts', 'portfolioTrust'
+        'lastExchangeSessionId', 'signupRewardVersion', 'username', 'usernameChangedAt', 'accountDeletionPending', 'lockedCredits', 'credits', 'trustScore', 'verified', 'email', 'phone', 'phoneNumber', 'dateOfBirth', 'birthDate', 'latitude', 'longitude', 'exactLocation', 'id', 'verificationCount', 'peerApprovalCount', 'portfolioSkillCounts', 'portfolioTrust'
       ]);
+    }
+    function publicProfile(data) {
+      return !data.keys().hasAny(['email', 'phone', 'phoneNumber', 'dateOfBirth', 'birthDate', 'latitude', 'longitude', 'exactLocation']);
     }
     function fixedGift(userId, rewardId, amount) {
       let rewardPath = /databases/$(database)/documents/users/$(userId)/rewards/$(rewardId);
@@ -288,15 +291,17 @@ service cloud.firestore {
 
     // User profile root document.
     match /users/{userId} {
-      // Enumeration goes through server-filtered discovery. Individual wallet
-      // reads remain available so blocked parties can settle existing deposits.
-      allow get: if signedIn() || (request.auth != null && request.auth.uid == userId);
+      // Wallet reads are needed for atomic mutual refunds. Private contact data
+      // belongs in the owner-only subcollection, never in this public document.
+      // Legacy documents fail closed until the contact migration has run.
+      allow get: if (request.auth != null && request.auth.uid == userId) ||
+        (signedIn() && (!exists(/databases/$(database)/documents/users/$(userId)) || publicProfile(resource.data)));
       allow list: if isOwner(userId);
 
       allow create: if isOwner(userId) &&
         request.resource.data.id == userId &&
         request.resource.data.get('signupRewardVersion', 0) in [0, 2] &&
-        request.resource.data.email is string &&
+        publicProfile(request.resource.data) &&
         request.resource.data.get('username', '') == '' && !request.resource.data.keys().hasAny(['usernameChangedAt']) &&
         request.resource.data.get('credits', 0) == 0 &&
         request.resource.data.get('lockedCredits', 0) == 0 &&
@@ -311,8 +316,31 @@ service cloud.firestore {
       allow update: if isOwner(userId) && (immutableProfileFieldsUnchanged() || usernameChange(userId) ||
         (resource.data.get('signupRewardVersion', 0) != 2 && fixedGift(userId, 'first_match', 20)) ||
         fixedGift(userId, 'welcome', resource.data.get('signupRewardVersion', 0) == 2 ? 200 : 50));
+      // An older login may atomically move its email into the private document.
+      allow update: if isOwner(userId) && resource.data.keys().hasAny(['email']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'email', 'updatedAt', 'displayName', 'name', 'bio', 'location', 'photoUrl',
+          'profileCompleted', 'interests', 'teachSkillNames', 'learnSkillNames', 'onboardingVersion'
+        ]) &&
+        !request.resource.data.keys().hasAny(['email']) && request.resource.data.updatedAt == request.time &&
+        getAfter(/databases/$(database)/documents/users/$(userId)/private/account).data.email == request.auth.token.get('email', '');
 
       allow delete: if false;
+
+      match /private/{documentId} {
+        allow get: if isOwner(userId);
+        // Additional private fields (for example an age gate) need their own
+        // validation. The email can only mirror the signed-in Auth identity.
+        allow create: if documentId == 'account' && isOwner(userId) &&
+          request.resource.data.keys().hasOnly(['email', 'updatedAt']) &&
+          request.resource.data.email == request.auth.token.get('email', '') &&
+          request.resource.data.updatedAt == request.time;
+        allow update: if documentId == 'account' && isOwner(userId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'updatedAt']) &&
+          request.resource.data.email == request.auth.token.get('email', '') &&
+          request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
 
       match /rewards/{rewardId} {
         allow read: if isOwner(userId);
@@ -401,9 +429,11 @@ service cloud.firestore {
 
     // Session state is visible to teacher/student only.
     match /sessions/{sessionId} {
-      allow read: if signedIn() && (resource.data.get('schemaVersion',0) == 2
-        ? request.auth.uid in resource.data.participants
-        : request.auth.uid in [resource.data.teacherId, resource.data.studentId]);
+      // Participant queries must be provable without a schemaVersion filter.
+      // Keep the old two-role documents readable for their original parties.
+      allow read: if signedIn() && (request.auth.uid in resource.data.get('participants', []) ||
+        (resource.data.get('schemaVersion', 0) != 2 &&
+          request.auth.uid in [resource.data.teacherId, resource.data.studentId]));
 
       function validSessionParties() {
         let m = getAfter(/databases/$(database)/documents/matches/$(request.resource.data.matchId)).data;
@@ -422,7 +452,8 @@ service cloud.firestore {
 
     // Financial ledgers should be server-controlled.
     match /transactions/{transactionId} {
-      allow read: if signedIn() && request.auth.uid in [resource.data.fromUserId, resource.data.toUserId];
+      allow read: if signedIn() && (resource.data.get('fromUserId', '') == request.auth.uid ||
+        resource.data.get('toUserId', '') == request.auth.uid);
       allow write: if false;
     }
 
@@ -544,13 +575,16 @@ service cloud.firestore {
           chatInteraction(chatId) &&
           request.resource.data.senderId == request.auth.uid &&
           request.resource.data.text is string &&
+          request.resource.data.get('readBy', [request.auth.uid]) == [request.auth.uid] &&
           (request.resource.data.get('type', 'text') == 'schedule'
             ? validScheduleMessage()
             : request.resource.data.get('type','text') == 'text' &&
               !request.resource.data.keys().hasAny(['scheduleVersion', 'scheduledFor']));
 
         allow update: if isChatParticipant(chatId) &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']);
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy']) &&
+          request.resource.data.readBy is list &&
+          request.resource.data.readBy.toSet() == resource.data.get('readBy', []).toSet().union([request.auth.uid].toSet());
 
         allow delete: if false;
       }
@@ -569,7 +603,9 @@ service cloud.firestore {
           canInteract(request.auth.uid,request.resource.data.userId) || settlementNotice()) &&
         (request.resource.data.userId == request.auth.uid ||
          request.resource.data.senderId == request.auth.uid);
-      allow update: if signedIn() && resource.data.userId == request.auth.uid;
+      allow update: if signedIn() && resource.data.userId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) &&
+        request.resource.data.read == true;
       allow delete: if signedIn() && resource.data.userId == request.auth.uid;
     }
 
