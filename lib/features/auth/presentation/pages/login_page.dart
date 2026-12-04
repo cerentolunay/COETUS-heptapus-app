@@ -12,7 +12,9 @@ import '../../domain/repositories/auth_repository.dart';
 import 'package:coetus/app/theme/coetus_tokens.dart';
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage({super.key, this.authRepository});
+
+  final AuthRepository? authRepository;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -21,7 +23,7 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage>
     with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
-  final AuthRepository _authRepository = AuthRepositoryFactory.create();
+  late final AuthRepository _authRepository;
 
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
@@ -36,6 +38,7 @@ class _LoginPageState extends State<LoginPage>
   @override
   void initState() {
     super.initState();
+    _authRepository = widget.authRepository ?? AuthRepositoryFactory.create();
 
     _animationController = AnimationController(
       vsync: this,

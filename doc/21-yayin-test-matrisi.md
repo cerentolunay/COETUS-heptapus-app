@@ -1,6 +1,7 @@
 # Gerçek cihaz yayın test matrisi
 
-Bu dosyadaki testler **fiziksel cihazda yapılmış sayılmaz**. Yerel Flutter/Firebase
+Bu dosyadaki yalnızca açıkça tarih ve sonuç verilen satırlar fiziksel cihazda
+doğrulanmıştır; diğer satırlar **yapılmış sayılmaz**. Yerel Flutter/Firebase
 sonuçları `22-yayin-hazirligi-dogrulama.md` içindedir. Her satır gerçek sürümle
 denenerek sonuç, tarih ve kanıt bağlantısıyla kapatılmalıdır.
 
@@ -16,7 +17,7 @@ denenerek sonuç, tarih ve kanıt bağlantısıyla kapatılmalıdır.
 - Ağ koşulları:
 - Açık hata kayıtları:
 
-Sonuç seçenekleri: **Geçti / Başarısız / Bloke / Kapsam dışı**. Boş kutu veya
+Sonuç seçenekleri: **Geçti / Kısmen / Başarısız / Bloke / Kapsam dışı**. Boş kutu veya
 "Bekliyor" geçilmiş test değildir. Kapsam dışı için ürün kararı yazılır. Test
 hesaplarında gerçek kişilerin özel mesajları/medyası kullanılmaz.
 
@@ -29,13 +30,13 @@ hesaplarında gerçek kişilerin özel mesajları/medyası kullanılmaz.
 | A03 | E-posta ile yeni kayıt | Tek Auth hesabı ve doğru profil oluşur | Bekliyor |
 | A04 | Mevcut e-postayla kayıt | Anlaşılır hata; eski bakiye/profil değişmez | Bekliyor |
 | A05 | Yanlış/boş parola ve e-posta | Doğrulama veya anlaşılır hata | Bekliyor |
-| A06 | Doğru e-posta/şifreyle giriş | Aynı hesaba girilir; profil korunur | Bekliyor |
+| A06 | Doğru e-posta/şifreyle giriş | Aynı hesaba girilir; profil korunur | Kısmen: 4 Aralık 2026, normal debug APK'da giriş geçti; profil alanlarının karşılaştırması ayrıca gerekir |
 | A07 | Yeni Google hesabı | Hesap seçilir, doğru Firebase kullanıcısı/profili | Bekliyor |
 | A08 | Mevcut Google hesabı | Yeni kopya profil oluşmaz, bakiye sıfırlanmaz | Bekliyor |
-| A09 | Google seçimini iptal et | Başarı gösterilmez, yeniden giriş mümkün | Bekliyor |
-| A10 | Google seçiminde 15 sn'den uzun bekle | Sırf seçim süresi yüzünden giriş kesilmez | Bekliyor |
-| A11 | Debug/upload/Play imzası | Dağıtılacak sertifikaların her birinde Google giriş | Bekliyor |
-| A12 | Ağ kesintisi / servis izni hatası | Doğru hata; sahte başarı/sonsuz yükleme yok | Bekliyor |
+| A09 | Google seçimini iptal et | Başarı gösterilmez, yeniden giriş mümkün | Geçti: 4 Aralık 2026, SM-A336E, normal debug APK; kullanıcı doğruladı |
+| A10 | Google seçiminde 15 sn'den uzun bekle | Sırf seçim süresi yüzünden giriş kesilmez | Geçti: 4 Aralık 2026, yaklaşık 30 saniye bekleme; kullanıcı doğruladı |
+| A11 | Debug/upload/Play imzası | Dağıtılacak sertifikaların her birinde Google giriş | Kısmen: debug geçti; Play Console kaydı yok, upload/Play bekliyor |
+| A12 | Ağ kesintisi / servis izni hatası | Doğru hata; sahte başarı/sonsuz yükleme yok | Geçti: 4 Aralık 2026 normal APK'da ağ testi; ayrı cihaz testinde gerçek SDK izin hatası üretim giriş ekranında gösterildi ve tekrar deneme geçti. Kapsam: [görev 10](../gorevler/10.md) |
 | A13 | Çıkış, yeniden giriş ve uygulamayı öldür/aç | Doğru hesap ve oturum; hediye tekrarı yok | Bekliyor |
 | A14 | Google/e-posta yöntem çakışması | Mevcut hesabı kaybetmeden anlaşılır yönlendirme | Bekliyor |
 
@@ -43,8 +44,8 @@ hesaplarında gerçek kişilerin özel mesajları/medyası kullanılmaz.
 
 | ID | Senaryo | Beklenen davranış | Durum |
 |---|---|---|---|
-| B01 | Geçerli şifreli hesabın e-postası | Gerçek posta teslim edilir; spam da kontrol | Bekliyor |
-| B02 | Reset bağlantısını aç/yeni parola belirle | Eski parola reddedilir, yeni parola çalışır | Bekliyor |
+| B01 | Geçerli şifreli hesabın e-postası | Gerçek posta teslim edilir; spam da kontrol | Geçti: 4 Aralık 2026, gerçek gelen kutusuna teslim; kullanıcı doğruladı |
+| B02 | Reset bağlantısını aç/yeni parola belirle | Eski parola reddedilir, yeni parola çalışır | Geçti: 4 Aralık 2026, ikinci sıfırlamada bilinen önceki parola reddedildi, son parola çalıştı |
 | B03 | Boş/bozuk e-posta | Gönderim yapılmaz, alan hatası | Bekliyor |
 | B04 | Seri dokunma | Eşzamanlı ikinci gönderim yok | Bekliyor |
 | B05 | Gönderimde ağ/kota hatası | Başarı ekranı yok, hata ve tekrar deneme | Bekliyor |
