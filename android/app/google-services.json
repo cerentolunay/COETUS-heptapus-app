@@ -15,6 +15,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "247971322354-r7rendtnppfqu3a541pc4da1im9l0h1v.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.heptapus.coetus",
+            "certificate_hash": "ec78b4179c0c5af7e166918103e21b9abe8c64eb"
+          }
+        },
+        {
           "client_id": "247971322354-vpgmh4sap5n6kk84th6vrobcq5ar9p5h.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
