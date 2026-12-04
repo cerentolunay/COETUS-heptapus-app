@@ -7,6 +7,9 @@ class MatchCandidate {
   final SkillModel teacherSkill;
   final SkillModel studentSkill;
   final List<SkillModel> partnerLearnSkills;
+  final List<SkillModel> reciprocalTeachSkills;
+
+  bool get isReciprocal => reciprocalTeachSkills.isNotEmpty;
   final double matchScore;
   final double skillLevelScore;
   final double trustScore;
@@ -21,6 +24,7 @@ class MatchCandidate {
     required this.teacherSkill,
     required this.studentSkill,
     this.partnerLearnSkills = const [],
+    this.reciprocalTeachSkills = const [],
     required this.matchScore,
     required this.skillLevelScore,
     required this.trustScore,

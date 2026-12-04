@@ -239,6 +239,44 @@ void main() {
       expect(matches.first.teacherSkill.name, 'Spanish');
     });
 
+    test('one teaching card uses real goals in both directions', () {
+      const python = SkillModel(id: 'my-python', name: 'Python', level: 4);
+      const guitar = SkillModel(id: 'their-guitar', name: 'Gitar', level: 6);
+      const viewer = ProfileData(
+        user: AppUser(id: 'viewer', name: 'Deniz', email: '', bio: ''),
+        teachSkills: [python],
+        learnSkills: [
+          SkillModel(id: 'goal-one', name: 'GUITAR', level: 1),
+          SkillModel(id: 'goal-two', name: 'gitar', level: 2),
+        ],
+      );
+      const partner = ProfileData(
+        user: AppUser(id: 'partner', name: 'Ece', email: '', bio: ''),
+        teachSkills: [guitar],
+        learnSkills: [
+          SkillModel(id: 'goal-python', name: ' PYTHON ', level: 1),
+        ],
+      );
+      const service = MatchingService();
+
+      final reciprocal = service
+          .getRecommendedMatches(
+            currentProfile: viewer,
+            candidateProfiles: [partner],
+          )
+          .single;
+      expect(reciprocal.teacherSkill, guitar);
+      expect(reciprocal.reciprocalTeachSkills, [python]);
+
+      final suggestion = service
+          .getRecommendedMatches(
+            currentProfile: viewer,
+            candidateProfiles: [partner.copyWith(learnSkills: [])],
+          )
+          .single;
+      expect(suggestion.isReciprocal, isFalse);
+    });
+
     test('can match related skills when skill graph service is provided', () {
       const currentProfile = ProfileData(
         user: AppUser(

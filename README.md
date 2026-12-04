@@ -142,6 +142,18 @@ npm run check
 
 Firebase emülatör testleri; erişim kuralları, token kilitleme/iade, karşılıklı onay ve zaman aşımı senaryolarını kapsar. Emülatör gerektiren testler uygun ortam olmadan atlanabilir; yalnızca `npm test` çalıştırmak bunların doğrulandığı anlamına gelmez. Son kayıtlı test sonuçları ve sınırlar [sunucu süreleri belgesinde](doc/29-sunucuda-takas-sureleri.md) bulunur.
 
+Karşılıklı takas akışını Chrome ve yerel Firebase emülatörleriyle de sınayabilirsin. Tarayıcıyla uyumlu ChromeDriver’ı ilk terminalde başlat.
+
+```sh
+chromedriver --port=4444
+```
+
+İkinci terminalde, depo kökünden entegrasyon testini çalıştır.
+
+```sh
+node functions/node_modules/firebase-tools/lib/bin/firebase.js emulators:exec --project demo-coetus --config firebase.emulators.json --only "auth,firestore,functions" "flutter drive -d web-server --headless --driver=test_driver/mutual_matching_driver.dart --target=integration_test/mutual_matching_test.dart"
+```
+
 ## Proje yapısı
 
 ```text

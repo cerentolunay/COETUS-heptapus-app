@@ -134,24 +134,42 @@ class _ExchangePageState extends State<ExchangePage>
 
   Future<void> _acceptOffer(MatchOffer offer) async {
     final userId = _userId;
-    if (userId == null) return;
+    if (userId == null || !_processing.add(offer.id)) return;
     try {
-      await _repository.acceptOffer(offer.id, userId);
+      final exchange = await _repository.acceptOffer(offer.id, userId);
       if (!mounted) return;
+      final ownSkill = exchange?.skillTaughtBy(userId);
+      final partnerSkill = exchange?.skillTaughtBy(offer.requesterId);
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => MatchSuccessPage(
-            claimGift: offer.deposits.isEmpty,
+            claimGift: exchange == null && offer.deposits.isEmpty,
             user: MatchedUser(
               name: offer.requesterName,
-              skills: const [],
-              learningGoals: [MatchedGoal(name: offer.skill, emoji: '✨')],
+              skills: [
+                if (partnerSkill != null)
+                  MatchedSkill(
+                    name: partnerSkill.name,
+                    emoji: '✨',
+                    level: partnerSkill.level,
+                  ),
+              ],
+              learningGoals: [
+                if (ownSkill != null || exchange == null)
+                  MatchedGoal(
+                    name: ownSkill?.name ?? offer.skill,
+                    emoji: '✨',
+                    level: ownSkill?.level,
+                  ),
+              ],
             ),
           ),
         ),
       );
     } catch (error) {
       _showSnack(communityError(error));
+    } finally {
+      _processing.remove(offer.id);
     }
   }
 
@@ -282,6 +300,7 @@ class _ExchangePageState extends State<ExchangePage>
             } else {
               tabBody = _buildTabBody(
                 userId: userId,
+                sessions: sessions,
                 pendingOffers: pendingOffers,
                 activeSessions: activeSessions,
                 completedSessions: completedSessions,
@@ -413,6 +432,7 @@ class _ExchangePageState extends State<ExchangePage>
 
   Widget _buildTabBody({
     required String userId,
+    required List<ExchangeSession> sessions,
     required List<MatchOffer> pendingOffers,
     required List<ExchangeSession> activeSessions,
     required List<ExchangeSession> completedSessions,
@@ -431,6 +451,9 @@ class _ExchangePageState extends State<ExchangePage>
             message: 'Gönderdiğin veya aldığın teklifler burada listelenecek.',
           );
         }
+        final sessionsByMatchId = {
+          for (final session in sessions) session.matchId: session.mutual,
+        };
         return ListView.separated(
           padding: const EdgeInsets.fromLTRB(
             CoetusSpace.screenH,
@@ -444,6 +467,7 @@ class _ExchangePageState extends State<ExchangePage>
             final offer = pendingOffers[index];
             return _OfferCard(
               offer: offer,
+              exchange: sessionsByMatchId[offer.id],
               isReceiver: offer.receiverId == userId,
               onAccept: () => _acceptOffer(offer),
               onReject: () => _rejectOffer(offer),
@@ -595,12 +619,14 @@ class _HeaderStat extends StatelessWidget {
 class _OfferCard extends StatelessWidget {
   const _OfferCard({
     required this.offer,
+    required this.exchange,
     required this.isReceiver,
     required this.onAccept,
     required this.onReject,
   });
 
   final MatchOffer offer;
+  final MutualExchange? exchange;
   final bool isReceiver;
   final VoidCallback onAccept;
   final VoidCallback onReject;
@@ -611,6 +637,8 @@ class _OfferCard extends StatelessWidget {
     final otherName = isReceiver
         ? _displayNameOrFallback(offer.requesterName, offer.requesterId)
         : _displayNameOrFallback(offer.receiverName, offer.receiverId);
+    final ownId = isReceiver ? offer.receiverId : offer.requesterId;
+    final otherId = isReceiver ? offer.requesterId : offer.receiverId;
 
     return Container(
       padding: const EdgeInsets.all(CoetusSpace.lg),
@@ -651,7 +679,7 @@ class _OfferCard extends StatelessWidget {
               ),
               const SizedBox(width: CoetusSpace.sm),
               CoetusChip(
-                '${offer.deposits[isReceiver ? offer.receiverId : offer.requesterId] ?? offer.credits} token',
+                '${offer.deposits[ownId] ?? offer.credits} token',
                 tone: CoetusChipTone.credit,
               ),
             ],
@@ -661,9 +689,21 @@ class _OfferCard extends StatelessWidget {
             '$otherName · teklif gönderildi, yanıt bekleniyor',
             style: t.bodySmall,
           ),
+          if (exchange?.skillTaughtBy(ownId) case (
+            name: final ownSkill,
+            level: final int ownLevel,
+          )) ...[
+            const SizedBox(height: CoetusSpace.sm),
+            Text('Öğreteceğin beceri · $ownSkill (Seviye $ownLevel/7)'),
+          ],
+          if (exchange?.skillTaughtBy(otherId) case (
+            name: final otherSkill,
+            level: final int otherLevel,
+          ))
+            Text('Öğreneceğin beceri · $otherSkill (Seviye $otherLevel/7)'),
           if (offer.deposits.isNotEmpty)
             Text(
-              'Senin katkın: ${offer.deposits[isReceiver ? offer.receiverId : offer.requesterId]} · Karşı taraf: ${offer.deposits[isReceiver ? offer.requesterId : offer.receiverId]} token. İkiniz de öğretiyor ve öğreniyorsunuz.',
+              'Senin katkın ${offer.deposits[ownId]} token · Karşı tarafın katkısı ${offer.deposits[otherId]} token',
             ),
           if (isReceiver) ...[
             const SizedBox(height: CoetusSpace.md),

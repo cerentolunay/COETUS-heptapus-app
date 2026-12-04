@@ -93,8 +93,8 @@ class MutualExchangeService {
     await batch.commit();
   }
 
-  Future<void> accept(String id) async {
-    await _db.runTransaction((tx) async {
+  Future<MutualExchange> accept(String id) {
+    return _db.runTransaction((tx) async {
       final ref = _db.doc('sessions/$id');
       final snapshot = await tx.get(ref);
       final data = snapshot.data();
@@ -107,7 +107,7 @@ class MutualExchangeService {
       if (data['receiverId'] != _uid) {
         throw StateError('Bu teklifi yalnızca alıcısı kabul edebilir.');
       }
-      if (state.status == 'active') return;
+      if (state.status == 'active') return state;
       if (state.status != 'requested') {
         throw StateError('Teklif artık beklemiyor.');
       }
@@ -145,6 +145,7 @@ class MutualExchangeService {
         'Takas kabul edildi',
         'İkinizin de katkısı kilitlendi. İkiniz de hem öğretiyor hem öğreniyorsunuz.',
       );
+      return MutualExchange.fromMap({...data, 'status': 'active'});
     });
   }
 
