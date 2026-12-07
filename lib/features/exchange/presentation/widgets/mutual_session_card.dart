@@ -90,6 +90,11 @@ class MutualSessionCard extends StatelessWidget {
                 ),
               if (state.remindedAt != null)
                 const Text('Hatırlatma kaydedildi.'),
+            ] else if (state.cancellationVotes.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              const Text(
+                'İptal için ikinci onay bekleniyor. Katkılar kilitli. Takas gerçekleşmediyse itiraz açabilirsin.',
+              ),
             ],
             if (state.status == 'disputed' && state.disputeReason.isNotEmpty)
               Text(state.disputeReason),
@@ -107,10 +112,7 @@ class MutualSessionCard extends StatelessWidget {
                       : () => onAction(MutualAction.complete),
                   child: const Text('Tamamladık'),
                 ),
-              if (state.status == 'active' &&
-                  state.completionVotes.length == 1 &&
-                  !state.completionVotes.contains(userId) &&
-                  !expired)
+              if (state.canDispute(userId) && !expired)
                 OutlinedButton(
                   onPressed: busy ? null : () => onAction(MutualAction.dispute),
                   child: const Text('Takas tamamlanmadı · İtiraz et'),

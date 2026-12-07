@@ -80,11 +80,13 @@ void main() {
     String status = 'active',
     String? disputedBy,
     List<String> votes = const ['a'],
+    List<String> cancellationVotes = const [],
   }) => MutualExchange(
     participants: const ['a', 'b'],
     deposits: const {'a': 60, 'b': 40},
     status: status,
     completionVotes: votes,
+    cancellationVotes: cancellationVotes,
     completionRequestedAt: start,
     disputedBy: disputedBy,
   );
@@ -121,6 +123,19 @@ void main() {
     expect(state().dueForExpiry(start.add(const Duration(hours: 72))), true);
     expect(state().dueForReminder(start.add(const Duration(hours: 72))), false);
   });
+  test('participants can report an unfinished exchange before completion', () {
+    final active = state(votes: []);
+    final cancelling = state(votes: [], cancellationVotes: ['a']);
+    for (final exchange in [active, cancelling]) {
+      expect(exchange.canDispute('a'), isTrue);
+      expect(exchange.canDispute('b'), isTrue);
+      expect(exchange.canDispute('outsider'), isFalse);
+    }
+    expect(state().canDispute('a'), isFalse);
+    expect(state().canDispute('b'), isTrue);
+    expect(state(status: 'disputed', votes: []).canDispute('b'), isFalse);
+    expect(state(status: 'requested', votes: []).canDispute('b'), isFalse);
+  });
   test(
     'disputes, no completion request and terminal states never auto-expire',
     () {
@@ -140,6 +155,7 @@ void main() {
     () {
       final sessions = [
         session(state(status: 'expired')),
+        session(state(status: 'dispute_closed', votes: [])),
         session(state(status: 'completed', votes: ['a', 'b'])),
       ];
       for (final role in LearningHistoryRole.values) {
@@ -190,4 +206,23 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('a pending cancellation still offers a route to dispute', (
+    tester,
+  ) async {
+    final actions = <MutualAction>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MutualSessionCard(
+            session: session(state(votes: [], cancellationVotes: ['a'])),
+            userId: 'a',
+            onAction: actions.add,
+          ),
+        ),
+      ),
+    );
+    expect(find.textContaining('İptal için ikinci onay bekleniyor'), findsOne);
+    await tester.tap(find.text('Takas tamamlanmadı · İtiraz et'));
+    expect(actions, [MutualAction.dispute]);
+  });
 }
