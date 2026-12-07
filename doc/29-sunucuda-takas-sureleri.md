@@ -12,6 +12,8 @@ Normal koşullarda işlem eşikten sonraki ilk 15 dakikalık kontrolde uygulanı
 
 İtiraz veya tamamlanma sonrası iptal isteği, normal 72 saatlik kapanışın yerine **itirazdan itibaren 24 saatlik uzlaşma süresi** başlatır. Karşılıklı iptal onayında hemen iade yapılır. Uzlaşma olmazsa sunucu `dispute_closed` (“Anlaşmazlıkla kapandı”) durumuyla herkesin kendi katkısını iade eder. Başarı/geçmiş sayaçları veya yetenek onayı oluşmaz; bu karar kimseyi haklı ya da haksız ilan etmez. Şikâyet incelemesi token iadesinden bağımsızdır; yeni bir moderasyon paneli bu değişikliğin kapsamı değildir.
 
+Tamamlanma oyu henüz yoksa iki katılımcıdan biri, karşı tarafın gelmemesi veya takasın kısmen gerçekleşmesi gibi durumlarda gerekçeli itiraz açabilir. Bu seçenek, ilk iptal oyu karşı tarafın onayını beklerken de kullanılabilir. İlk iptal oyu katkıları kilitli bırakır. Açıkça itiraz edilince aynı 24 saatlik sunucu akışı başlar.
+
 Sunucuya özel `disputeOpenedAt` alanı itirazın başlangıcını saklar. Sonraki iptal oyu süreyi uzatmaz. İkinci tamamlanma/iptal onayıyla kapanmış oturum yeniden iade edilmez. Eski ve tekrar gelen trigger olayları güncel oturumu okuyarak karara bağlanır. Eşzamanlı telefon ve sunucu işlemleri aynı Firestore transaction çatışma kontrolünden geçer. Bozuk cüzdan veya tutar varsa iki kişiden hiçbirine kısmi iade yapılmaz; hata günlüğe kaydedilir ve iş silinmez.
 
 Eski tek yönlü oturumlar otomatik dönüştürülmez. Kuyruğa istemciden yazılamaz; mevcut varsayılan Firestore reddetme kuralı geçerlidir. İlk yayın öncesinden kalan, ilk onayı verilmiş v2 oturumlar için yalnızca kuyruk kaydı ekleyen geçiş kontrolü gerekir; bakiye değiştirilmez.

@@ -202,10 +202,8 @@ class MutualExchangeService {
             });
           }
         case MutualAction.dispute:
-          if (state.status != 'active' ||
-              state.completionVotes.length != 1 ||
-              state.completionVotes.contains(_uid)) {
-            throw StateError('Bu tamamlanma isteğine itiraz edemezsin.');
+          if (!state.canDispute(_uid)) {
+            throw StateError('Bu takas için itiraz açamazsın.');
           }
           if (reason.trim().length < 10 || reason.trim().length > 500) {
             throw const FormatException('İtirazını 10–500 karakterle açıkla.');
@@ -263,6 +261,7 @@ class MutualExchangeService {
           );
         }
       } else {
+        final openedDispute = patch['status'] == 'disputed';
         final other = operation == MutualAction.remind
             ? state.participants.firstWhere(
                 (u) => !state.completionVotes.contains(u),
@@ -273,15 +272,17 @@ class MutualExchangeService {
           id,
           other,
           event,
-          operation == MutualAction.remind
-              ? 'Takas yanıtını bekliyor'
-              : operation == MutualAction.dispute
+          openedDispute
               ? 'Takas için itiraz var'
+              : operation == MutualAction.remind
+              ? 'Takas yanıtını bekliyor'
               : operation == MutualAction.cancel
               ? 'İptal isteği'
               : 'Tamamlanma onayın bekleniyor',
-          operation == MutualAction.dispute
+          openedDispute
               ? '24 saatlik uzlaşma süresi başladı. Karşılıklı iptal ederseniz hemen, uzlaşma olmazsa süre sonunda kendi tokenlarınız iade edilir.'
+              : operation == MutualAction.cancel
+              ? 'İptali onaylayabilirsin. Şu anda katkılar kilitli.'
               : 'İlgili takası açıp yanıt verebilirsin. İtiraz yoksa ilk tamamlanma isteğinden 72 saat sonra süre dolar.',
         );
       }
