@@ -185,14 +185,14 @@ class _MatchSuccessPageState extends State<MatchSuccessPage> {
                   _ExchangeCard(
                     title: 'Sen paylaşacaksın',
                     items: widget.user.learningGoals
-                        .map((g) => '${g.emoji} ${g.name}')
+                        .map((g) => _skillLabel(g.emoji, g.name, g.level))
                         .toList(),
                   ),
                   const SizedBox(height: 12),
                   _ExchangeCard(
                     title: '$name paylaşacak',
                     items: widget.user.skills
-                        .map((s) => '${s.emoji} ${s.name}')
+                        .map((s) => _skillLabel(s.emoji, s.name, s.level))
                         .toList(),
                   ),
                   const SizedBox(height: 26),
@@ -300,14 +300,19 @@ class MatchedUser {
 class MatchedSkill {
   final String name;
   final String emoji;
-  const MatchedSkill({required this.name, required this.emoji});
+  final int? level;
+  const MatchedSkill({required this.name, required this.emoji, this.level});
 }
 
 class MatchedGoal {
   final String name;
   final String emoji;
-  const MatchedGoal({required this.name, required this.emoji});
+  final int? level;
+  const MatchedGoal({required this.name, required this.emoji, this.level});
 }
+
+String _skillLabel(String emoji, String name, int? level) =>
+    level == null ? '$emoji $name' : '$emoji $name (Seviye $level/7)';
 
 /// Particles originate at the heart, expand outward and fade with distance.
 class MatchHeartSparkles extends StatefulWidget {

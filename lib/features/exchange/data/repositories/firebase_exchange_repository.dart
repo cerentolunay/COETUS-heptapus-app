@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../domain/models/exchange_session.dart';
 import '../../domain/models/match_offer.dart';
+import '../../domain/mutual_exchange.dart';
 import '../../domain/repositories/exchange_repository.dart';
 
 class FirebaseExchangeRepository implements ExchangeRepository {
@@ -49,8 +50,8 @@ class FirebaseExchangeRepository implements ExchangeRepository {
   }
 
   @override
-  Future<void> acceptOffer(String matchId, String currentUserId) async {
-    await MutualExchangeService(
+  Future<MutualExchange> acceptOffer(String matchId, String currentUserId) {
+    return MutualExchangeService(
       firestore: _firestore,
       userId: currentUserId,
     ).accept(matchId);

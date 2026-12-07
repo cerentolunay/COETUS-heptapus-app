@@ -121,6 +121,8 @@ class ExchangeSession {
       if (mutual != null) ...{
         'schemaVersion': 2,
         'deposits': mutual!.deposits,
+        'taughtNames': mutual!.taughtNames,
+        'levels': mutual!.levels,
         'completionVotes': mutual!.completionVotes,
         'cancellationVotes': mutual!.cancellationVotes,
         'completionRequestedAt': mutual!.completionRequestedAt == null

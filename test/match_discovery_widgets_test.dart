@@ -6,10 +6,14 @@ import 'package:coetus/features/profile/domain/models/skill_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-MatchCandidate candidate({double compatibility = 1}) => MatchCandidate(
+MatchCandidate candidate({
+  double compatibility = 1,
+  List<SkillModel> reciprocalTeachSkills = const [],
+}) => MatchCandidate(
   user: const AppUser(id: 'ada', name: 'Ada', email: '', bio: ''),
   teacherSkill: const SkillModel(id: 'design', name: 'Tasarım', level: 4),
   studentSkill: const SkillModel(id: 'design', name: 'Tasarım', level: 1),
+  reciprocalTeachSkills: reciprocalTeachSkills,
   matchScore: .846,
   skillLevelScore: .6,
   trustScore: .9,

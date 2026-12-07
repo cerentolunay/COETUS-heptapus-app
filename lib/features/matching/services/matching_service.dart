@@ -78,6 +78,11 @@ class MatchingService {
               teacherSkill: teacherSkill,
               studentSkill: studentSkill,
               partnerLearnSkills: candidateProfile.learnSkills,
+              reciprocalTeachSkills: teachingOptions(
+                currentProfile,
+                teacherSkill,
+                candidateProfile.learnSkills,
+              ),
               matchScore: matchScore,
               skillLevelScore: combinedSkillScore,
               trustScore: trustScore,
@@ -104,7 +109,37 @@ class MatchingService {
     matches.sort(
       (first, second) => second.matchScore.compareTo(first.matchScore),
     );
-    return matches;
+    final skillsPerPartner = <(String, String)>{};
+    return [
+      for (final candidate in matches)
+        if (skillsPerPartner.add((
+          candidate.user.id,
+          candidate.teacherSkill.id.isEmpty
+              ? skillKey(candidate.teacherSkill.name)
+              : candidate.teacherSkill.id,
+        )))
+          candidate,
+    ];
+  }
+
+  SkillModel? learnGoalFor(SkillModel skill, Iterable<SkillModel> goals) {
+    final name = skillKey(skill.name);
+    if (name.isEmpty || skill.level < 1 || skill.level > 7) return null;
+    return goals.where((goal) => skillKey(goal.name) == name).firstOrNull;
+  }
+
+  List<SkillModel> teachingOptions(
+    ProfileData learner,
+    SkillModel partnerSkill,
+    Iterable<SkillModel> partnerGoals,
+  ) {
+    if (learnGoalFor(partnerSkill, learner.learnSkills) == null) {
+      return const [];
+    }
+    return [
+      for (final skill in learner.teachSkills)
+        if (learnGoalFor(skill, partnerGoals) != null) skill,
+    ];
   }
 
   double _calculateSkillCompatibilityScore({
