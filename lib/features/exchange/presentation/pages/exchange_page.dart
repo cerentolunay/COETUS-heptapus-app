@@ -211,6 +211,12 @@ class _ExchangePageState extends State<ExchangePage>
 
     return Scaffold(
       backgroundColor: CoetusColors.oat,
+      appBar: widget.sessionId == null
+          ? null
+          : AppBar(title: const Text('Takas detayı')),
+      bottomNavigationBar: userId != null && widget.sessionId == null
+          ? const CoetusBottomNav(currentIndex: 2)
+          : null,
       body: userId == null ? _buildSignedOutState() : _buildContent(userId),
     );
   }
@@ -241,15 +247,23 @@ class _ExchangePageState extends State<ExchangePage>
             final pendingOffers = offers
                 .where((offer) => offer.status == MatchOfferStatus.pending)
                 .toList();
-            final visibleSessions = widget.sessionId == null
-                ? sessions
-                : sessions
-                      .where((session) => session.id == widget.sessionId)
-                      .toList();
+            final Widget? placeholder = hasError
+                ? _buildEmpty(
+                    icon: Icons.cloud_off_outlined,
+                    title: 'Takaslar yüklenemedi',
+                    message: '${offerSnapshot.error ?? sessionSnapshot.error}',
+                  )
+                : isLoading
+                ? const CoetusLoadingState()
+                : null;
+            if (widget.sessionId case final String sessionId) {
+              return placeholder ??
+                  _buildDetail(sessionId, userId, sessions, pendingOffers);
+            }
 
             // Token özeti — orijinal hesaplama mantığı korunuyor: aktif ya da
             // planlı oturumların token toplamı ve tamamlanan oturum sayısı.
-            final lockedCredits = visibleSessions
+            final lockedCredits = sessions
                 .where((s) => s.funded && (s.isMutual || s.studentId == userId))
                 .where(
                   (session) =>
@@ -263,14 +277,14 @@ class _ExchangePageState extends State<ExchangePage>
                       total +
                       (session.mutual?.deposits[userId] ?? session.credits),
                 );
-            final completedCount = visibleSessions
+            final completedCount = sessions
                 .where(
                   (session) =>
                       session.status == ExchangeSessionStatus.completed,
                 )
                 .length;
 
-            final activeSessions = visibleSessions
+            final activeSessions = sessions
                 .where(
                   (session) =>
                       session.status == ExchangeSessionStatus.active ||
@@ -278,7 +292,7 @@ class _ExchangePageState extends State<ExchangePage>
                       session.status == ExchangeSessionStatus.disputed,
                 )
                 .toList();
-            final completedSessions = visibleSessions
+            final completedSessions = sessions
                 .where(
                   (session) =>
                       session.status == ExchangeSessionStatus.completed ||
@@ -288,24 +302,15 @@ class _ExchangePageState extends State<ExchangePage>
                 )
                 .toList();
 
-            Widget tabBody;
-            if (hasError) {
-              tabBody = _buildEmpty(
-                icon: Icons.cloud_off_outlined,
-                title: 'Takaslar yüklenemedi',
-                message: '${offerSnapshot.error ?? sessionSnapshot.error}',
-              );
-            } else if (isLoading) {
-              tabBody = const CoetusLoadingState();
-            } else {
-              tabBody = _buildTabBody(
-                userId: userId,
-                sessions: sessions,
-                pendingOffers: pendingOffers,
-                activeSessions: activeSessions,
-                completedSessions: completedSessions,
-              );
-            }
+            final tabBody =
+                placeholder ??
+                _buildTabBody(
+                  userId: userId,
+                  sessions: sessions,
+                  pendingOffers: pendingOffers,
+                  activeSessions: activeSessions,
+                  completedSessions: completedSessions,
+                );
 
             return Column(
               children: [
@@ -318,17 +323,12 @@ class _ExchangePageState extends State<ExchangePage>
                         const SizedBox(height: CoetusSpace.lg),
                         CategoryTabs(
                           items: _tabs,
-                          selected:
-                              widget.sessionId != null &&
-                                  completedSessions.isNotEmpty
-                              ? 2
-                              : _selectedTab,
+                          selected: _selectedTab,
                           onChanged: (index) =>
                               setState(() => _selectedTab = index),
                         ),
                         const SizedBox(height: CoetusSpace.md),
                         Expanded(child: tabBody),
-                        const CoetusBottomNav(currentIndex: 2),
                       ],
                     ),
                   ),
@@ -340,6 +340,67 @@ class _ExchangePageState extends State<ExchangePage>
       },
     );
   }
+
+  Widget _buildDetail(
+    String sessionId,
+    String userId,
+    List<ExchangeSession> sessions,
+    List<MatchOffer> pendingOffers,
+  ) {
+    final session = sessions.where((item) => item.id == sessionId).firstOrNull;
+    final offer = pendingOffers
+        .where((item) => item.id == sessionId || item.id == session?.matchId)
+        .firstOrNull;
+    final Widget card;
+    if (offer != null &&
+        (session == null ||
+            session.status == ExchangeSessionStatus.requested)) {
+      card = _offerCard(offer, userId, session?.mutual);
+    } else if (session != null) {
+      card = _sessionCard(session, showDetails: false);
+    } else {
+      return _buildEmpty(
+        icon: Icons.swap_horiz,
+        title: 'Takas bulunamadı',
+        message: 'Bu takas artık mevcut olmayabilir.',
+      );
+    }
+
+    return SafeArea(
+      top: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(
+          CoetusSpace.screenH,
+          CoetusSpace.lg,
+          CoetusSpace.screenH,
+          CoetusSpace.xl,
+        ),
+        children: [card],
+      ),
+    );
+  }
+
+  Widget _offerCard(
+    MatchOffer offer,
+    String userId,
+    MutualExchange? exchange,
+  ) => _OfferCard(
+    offer: offer,
+    exchange: exchange,
+    isReceiver: offer.receiverId == userId,
+    onAccept: () => _acceptOffer(offer),
+    onReject: () => _rejectOffer(offer),
+  );
+
+  Widget _sessionCard(ExchangeSession session, {bool showDetails = true}) =>
+      _SessionCard(
+        session: session,
+        onMarkCompleted: (s) => _sessionAction(s, false),
+        onRefund: (s) => _sessionAction(s, true),
+        onMutualAction: _mutualAction,
+        busy: _processing,
+        showDetails: showDetails,
+      );
 
   Widget _buildHeader(
     BuildContext context,
@@ -437,12 +498,7 @@ class _ExchangePageState extends State<ExchangePage>
     required List<ExchangeSession> activeSessions,
     required List<ExchangeSession> completedSessions,
   }) {
-    switch (widget.sessionId != null && completedSessions.isNotEmpty
-        ? 2
-        : widget.sessionId != null &&
-              pendingOffers.any((o) => o.id == widget.sessionId)
-        ? 1
-        : _selectedTab) {
+    switch (_selectedTab) {
       case 1:
         if (pendingOffers.isEmpty) {
           return _buildEmpty(
@@ -465,13 +521,7 @@ class _ExchangePageState extends State<ExchangePage>
           separatorBuilder: (_, _) => const SizedBox(height: CoetusSpace.md),
           itemBuilder: (context, index) {
             final offer = pendingOffers[index];
-            return _OfferCard(
-              offer: offer,
-              exchange: sessionsByMatchId[offer.id],
-              isReceiver: offer.receiverId == userId,
-              onAccept: () => _acceptOffer(offer),
-              onReject: () => _rejectOffer(offer),
-            );
+            return _offerCard(offer, userId, sessionsByMatchId[offer.id]);
           },
         );
       case 2:
@@ -491,13 +541,8 @@ class _ExchangePageState extends State<ExchangePage>
           ),
           itemCount: completedSessions.length,
           separatorBuilder: (_, _) => const SizedBox(height: CoetusSpace.md),
-          itemBuilder: (context, index) => _SessionCard(
-            session: completedSessions[index],
-            onMarkCompleted: (s) => _sessionAction(s, false),
-            onRefund: (s) => _sessionAction(s, true),
-            onMutualAction: _mutualAction,
-            busy: _processing,
-          ),
+          itemBuilder: (context, index) =>
+              _sessionCard(completedSessions[index]),
         );
       default:
         if (activeSessions.isEmpty) {
@@ -516,13 +561,7 @@ class _ExchangePageState extends State<ExchangePage>
           ),
           itemCount: activeSessions.length,
           separatorBuilder: (_, _) => const SizedBox(height: CoetusSpace.md),
-          itemBuilder: (context, index) => _SessionCard(
-            session: activeSessions[index],
-            onMarkCompleted: (s) => _sessionAction(s, false),
-            onRefund: (s) => _sessionAction(s, true),
-            onMutualAction: _mutualAction,
-            busy: _processing,
-          ),
+          itemBuilder: (context, index) => _sessionCard(activeSessions[index]),
         );
     }
   }
@@ -738,15 +777,21 @@ class _SessionCard extends StatelessWidget {
     required this.onRefund,
     this.onMutualAction,
     this.busy = const {},
+    required this.showDetails,
   });
 
   final ExchangeSession session;
   final ValueChanged<ExchangeSession> onMarkCompleted, onRefund;
   final void Function(ExchangeSession, MutualAction)? onMutualAction;
   final Set<String> busy;
+  final bool showDetails;
 
   @override
   Widget build(BuildContext context) {
+    void openDetails() {
+      context.push('/exchange-detail/${Uri.encodeComponent(session.id)}');
+    }
+
     if (session.isMutual) {
       return MutualSessionCard(
         session: session,
@@ -755,7 +800,7 @@ class _SessionCard extends StatelessWidget {
             : FirebaseAuth.instance.currentUser?.uid ?? '',
         busy: busy.contains(session.id),
         onChat: () => context.go('/chat-detail/${session.id}'),
-        onDetails: () => context.go('/exchange-detail/${session.id}'),
+        onDetails: showDetails ? openDetails : null,
         onAction: (action) => onMutualAction?.call(session, action),
       );
     }
@@ -809,10 +854,8 @@ class _SessionCard extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextButton(
-                onPressed: () => context.go('/exchange-detail/${session.id}'),
-                child: const Text('Detay'),
-              ),
+              if (showDetails)
+                TextButton(onPressed: openDetails, child: const Text('Detay')),
               TextButton(
                 onPressed: () => context.go('/chat-detail/${session.id}'),
                 child: const Text('Sohbet'),

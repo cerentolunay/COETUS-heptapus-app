@@ -282,6 +282,13 @@ class AppRouter {
       GoRoute(
         path: '/exchange',
         builder: (context, state) => const ExchangePage(),
+        routes: [
+          GoRoute(
+            path: 'detail/:sessionId',
+            builder: (context, state) =>
+                ExchangePage(sessionId: state.pathParameters['sessionId']!),
+          ),
+        ],
       ),
       GoRoute(
         path: '/exchange-history',
@@ -289,8 +296,8 @@ class AppRouter {
       ),
       GoRoute(
         path: '/exchange-detail/:sessionId',
-        builder: (context, state) =>
-            ExchangePage(sessionId: state.pathParameters['sessionId']),
+        redirect: (context, state) =>
+            '/exchange/detail/${Uri.encodeComponent(state.pathParameters['sessionId']!)}',
       ),
       GoRoute(
         path: '/exchange-detail',

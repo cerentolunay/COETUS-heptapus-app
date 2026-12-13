@@ -67,17 +67,25 @@ async function action(uid,kind,extra={},withNotice=false){
     const users=terminal?await Promise.all(s.participants.map(id=>tx.get(doc(c,'users/'+id)))):[];
     Object.assign(patch,extra);
     users.forEach(u=>tx.update(u.ref,{credits:u.data().credits+s.deposits[u.id],lockedCredits:u.data().lockedCredits-s.deposits[u.id],lastExchangeSessionId:'mutual'}));
-    tx.update(ref,patch);
-    if(withNotice){
-      const other=s.participants.find(id=>id!==uid);
-      tx.set(doc(c,`notifications/notice_${uid}_${kind}`),{userId:other,senderId:uid,type:'session_started',
-        sessionId:'mutual',targetId:'mutual',targetRoute:'/exchange-detail',
-        title:terminal?'Takas iptal edildi':patch.status==='disputed'?'Takas için itiraz var':'İptal isteği',
-        message:terminal?`Kendi kilitlediğin ${s.deposits[other]} token hesabına iade edildi.`:
-          patch.status==='disputed'?'24 saatlik uzlaşma süresi başladı. Karşılıklı iptal ederseniz hemen, uzlaşma olmazsa süre sonunda kendi tokenlarınız iade edilir.':
-            'İptali onaylayabilirsin. Şu anda katkılar kilitli.'});
-    }
     if(terminal)tx.update(doc(c,'chats/mutual'),{status:patch.status,updatedAt:serverTimestamp()});
+    tx.update(ref,patch);
+    if (withNotice) {
+      const event = terminal ? patch.status : kind;
+      const recipients = terminal ? s.participants : s.participants.filter(id => id !== uid);
+      for (const recipient of recipients) {
+        const title = terminal ? 'Takas iptal edildi' : patch.status === 'disputed' ? 'Takas için itiraz var' : 'İptal isteği';
+        const message = terminal
+          ? `Kendi kilitlediğin ${s.deposits[recipient]} token hesabına iade edildi.`
+          : patch.status === 'disputed'
+            ? '24 saatlik uzlaşma süresi başladı. Karşılıklı iptal ederseniz hemen, uzlaşma olmazsa süre sonunda kendi tokenlarınız iade edilir.'
+            : 'İptali onaylayabilirsin. Şu anda katkılar kilitli.';
+        tx.set(doc(c, `notifications/mutual_mutual_${event}_${recipient}`), {
+          userId: recipient, senderId: uid, type: 'session_started', title, message,
+          sessionId: 'mutual', targetId: 'mutual', targetRoute: '/exchange-detail',
+          read: false, createdAt: serverTimestamp(),
+        });
+      }
+    }
   });
 }
 async function backdate(hours){await db.doc('sessions/mutual').update({completionRequestedAt:require('firebase-admin/firestore').Timestamp.fromMillis(Date.now()-hours*3600000)});}
@@ -182,6 +190,35 @@ check('a pending unilateral cancellation can be disputed and races the deadline 
   assert.equal((await db.doc('chats/mutual').get()).data().status,settled.status);
   assert.equal(await timeout.processTimeout(db,'mutual',deadline),'ignored');
   await balances(200,200,0,0);
+});
+check('second cancellation after an early dispute refunds both wallets and notifies both participants atomically', async () => {
+  await seed();
+  await propose();
+  await accept();
+  await action('a', 'cancel', {}, true);
+  await action('a', 'dispute', {}, true);
+  const ref = db.doc('sessions/mutual');
+  const opened = (await ref.get()).get('updatedAt');
+  await timeout.syncTimeout(db, 'mutual', opened);
+  await balances(140, 160, 60, 40);
+
+  await action('b', 'cancel', {}, true);
+  const session = (await ref.get()).data();
+  assert.equal(session.status, 'cancelled');
+  assert.deepEqual(session.cancellationVotes, ['a', 'b']);
+  assert.deepEqual(session.completionVotes, []);
+  assert.equal((await db.doc('chats/mutual').get()).get('status'), 'cancelled');
+  await balances(200, 200, 0, 0);
+  const request = await db.doc('notifications/mutual_mutual_cancel_b').get();
+  assert.equal(request.get('title'), 'İptal isteği');
+  for (const [uid, deposit] of [['a', 60], ['b', 40]]) {
+    const notice = await db.doc(`notifications/mutual_mutual_cancelled_${uid}`).get();
+    assert.equal(notice.get('title'), 'Takas iptal edildi');
+    assert.equal(notice.get('message'), `Kendi kilitlediğin ${deposit} token hesabına iade edildi.`);
+    assert.equal(notice.get('createdAt').toMillis(), session.settledAt.toMillis());
+  }
+  assert.equal(await timeout.processTimeout(db, 'mutual', opened.toMillis() + 24 * 3600000), 'ignored');
+  await balances(200, 200, 0, 0);
 });
 check('late objection is rejected; cancelling a pending completion blocks automatic closure',async()=>{
   await seed();await propose();await accept();await action('a','complete');await backdate(73);

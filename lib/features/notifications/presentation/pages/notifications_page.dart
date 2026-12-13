@@ -100,7 +100,12 @@ class _NotificationsPageState extends State<NotificationsPage> {
       return;
     }
     final route = _resolveRoute(item);
-    context.go(route);
+    if (item.targetRoute == '/exchange-detail' &&
+        item.targetId.trim().isNotEmpty) {
+      context.push(route);
+    } else {
+      context.go(route);
+    }
   }
 
   String _resolveRoute(AppNotification item) {
@@ -113,7 +118,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
       case '/chat-detail':
         return targetId.isEmpty ? '/chat' : '/chat-detail/$targetId';
       case '/exchange-detail':
-        return targetId.isEmpty ? '/exchange' : '/exchange-detail/$targetId';
+        return targetId.isEmpty
+            ? '/exchange'
+            : '/exchange-detail/${Uri.encodeComponent(targetId)}';
       case '/chat':
       case '/exchange':
       case '/notifications':

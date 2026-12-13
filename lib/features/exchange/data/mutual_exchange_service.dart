@@ -172,7 +172,7 @@ class MutualExchangeService {
           : action;
       final now = FieldValue.serverTimestamp();
       final patch = <String, dynamic>{'updatedAt': now};
-      var terminal = false, event = operation.name;
+      var terminal = false;
       switch (operation) {
         case MutualAction.complete:
           if (state.status != 'active' || state.cancellationVotes.isNotEmpty) {
@@ -246,12 +246,14 @@ class MutualExchangeService {
       }
       tx.update(ref, patch);
       if (terminal) {
+        // Keep the outcome separate from the request the other participant received.
+        final status = patch['status'] as String;
         for (final uid in state.participants) {
           _notify(
             tx,
             id,
             uid,
-            event,
+            status,
             operation == MutualAction.expire
                 ? 'Yanıt süresi doldu'
                 : operation == MutualAction.cancel
@@ -271,7 +273,7 @@ class MutualExchangeService {
           tx,
           id,
           other,
-          event,
+          operation.name,
           openedDispute
               ? 'Takas için itiraz var'
               : operation == MutualAction.remind
