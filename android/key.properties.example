@@ -1,0 +1,7 @@
+# Copy to android/key.properties only when configuring an existing upload key.
+# Paths are relative to the android directory; use forward slashes on Windows.
+# Never commit the real key.properties or keystore.
+storeFile=upload-keystore/coetus-upload.jks
+storePassword=CHANGE_ME_LOCALLY
+keyAlias=coetus-upload
+keyPassword=CHANGE_ME_LOCALLY

@@ -91,7 +91,7 @@ exports.discoverProfiles = onCall(options, async r => {
     if (own.restricted) return {profiles:[],nextCursor:null};
     const users = await tx.get(q), profiles = [];
     for (const user of users.docs) {
-      if (user.id === uid || user.data().accountDeletionPending) continue;
+      if (user.id === uid || user.data().accountDeletionPending || user.data().agePolicyVersion !== 1) continue;
       try { await requireInteraction(tx,uid,user.id,cache); } catch (e) { if (['permission-denied','failed-precondition'].includes(e.code)) continue; throw e; }
       const [teach,learn,deleting] = await Promise.all([tx.get(user.ref.collection('teachSkills').limit(100)),tx.get(user.ref.collection('learnSkills').limit(100)),tx.get(db.doc(`accountDeletions/${user.id}`))]);
       if (deleting.exists) continue;

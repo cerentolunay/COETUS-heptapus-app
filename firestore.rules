@@ -2,7 +2,8 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
-      return request.auth != null && !exists(/databases/$(database)/documents/accountDeletions/$(request.auth.uid));
+      return request.auth != null && request.auth.token.get('coetusAgePolicy', 0) == 1 &&
+        !exists(/databases/$(database)/documents/accountDeletions/$(request.auth.uid));
     }
 
     function isOwner(userId) {
@@ -71,7 +72,8 @@ service cloud.firestore {
     }
 
     function immutableProfileFieldsUnchanged() {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['agePolicyVersion']) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
         'lastExchangeSessionId', 'signupRewardVersion', 'username', 'usernameChangedAt', 'accountDeletionPending', 'lockedCredits', 'credits', 'trustScore', 'verified', 'email', 'phone', 'phoneNumber', 'dateOfBirth', 'birthDate', 'latitude', 'longitude', 'exactLocation', 'id', 'verificationCount', 'peerApprovalCount', 'portfolioSkillCounts', 'portfolioTrust'
       ]);
     }
@@ -302,6 +304,7 @@ service cloud.firestore {
       allow list: if isOwner(userId);
 
       allow create: if isOwner(userId) &&
+        request.resource.data.get('agePolicyVersion', 0) == 1 &&
         request.resource.data.id == userId &&
         request.resource.data.get('signupRewardVersion', 0) in [0, 2] &&
         publicProfile(request.resource.data) &&
@@ -331,7 +334,8 @@ service cloud.firestore {
       allow delete: if false;
 
       match /private/{documentId} {
-        allow get: if isOwner(userId);
+        allow get: if request.auth != null && request.auth.uid == userId &&
+          (documentId == 'age' || isOwner(userId));
         // Additional private fields (for example an age gate) need their own
         // validation. The email can only mirror the signed-in Auth identity.
         allow create: if documentId == 'account' && isOwner(userId) &&

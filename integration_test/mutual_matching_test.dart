@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:coetus/features/auth/data/services/welcome_gift_service.dart';
+import 'package:coetus/features/auth/data/services/age_gate_service.dart';
+import 'package:coetus/features/auth/data/repositories/firebase_auth_repository.dart';
 import 'package:coetus/features/exchange/presentation/pages/exchange_page.dart';
 import 'package:coetus/features/matching/presentation/pages/match_success_page.dart';
 import 'package:coetus/features/matching/presentation/pages/matching_feed_page.dart';
@@ -15,6 +17,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 const _host = '127.0.0.1';
+const _authPort = int.fromEnvironment('TEST_AUTH_PORT', defaultValue: 9099);
+const _firestorePort = int.fromEnvironment(
+  'TEST_FIRESTORE_PORT',
+  defaultValue: 8080,
+);
+const _functionsPort = int.fromEnvironment(
+  'TEST_FUNCTIONS_PORT',
+  defaultValue: 5001,
+);
 const _options = FirebaseOptions(
   apiKey: 'demo-api-key',
   appId: '1:1234567890:web:0123456789abcdef',
@@ -39,10 +50,10 @@ void main() {
       );
       FirebaseFunctions.instanceFor(
         region: 'europe-west1',
-      ).useFunctionsEmulator(_host, 5001);
+      ).useFunctionsEmulator(_host, _functionsPort);
       final (sender, recipient) = (
         await _createAccount(mainApp, 'Deniz'),
-        await _createAccount(otherApp, 'Ece'),
+        await _createAccount(otherApp, 'Ece', resumeAfterSignOut: true),
       );
       addTearDown(() async {
         await sender.auth.signOut();
@@ -146,26 +157,46 @@ typedef _Account = ({
   FirebaseProfileRepository profile,
 });
 
-Future<_Account> _createAccount(FirebaseApp app, String name) async {
+Future<_Account> _createAccount(
+  FirebaseApp app,
+  String name, {
+  bool resumeAfterSignOut = false,
+}) async {
   final auth = FirebaseAuth.instanceFor(app: app);
-  await auth.useAuthEmulator(_host, 9099);
+  await auth.useAuthEmulator(_host, _authPort);
   final firestore = FirebaseFirestore.instanceFor(app: app);
   firestore.settings = const Settings(persistenceEnabled: false);
-  firestore.useFirestoreEmulator(_host, 8080);
+  firestore.useFirestoreEmulator(_host, _firestorePort);
   final email =
       '${name.toLowerCase()}-${DateTime.now().microsecondsSinceEpoch}@example.test';
-  final account = await auth.createUserWithEmailAndPassword(
-    email: email,
-    password: _password,
+  final repository = FirebaseAuthRepository(
+    firebaseAuth: auth,
+    firestore: firestore,
   );
-  final uid = account.user!.uid;
-  await firestore.collection('users').doc(uid).set({
-    'id': uid,
-    'name': name,
-    'displayName': name,
-    'signupRewardVersion': WelcomeGiftService.rewardVersion,
-  });
-  await WelcomeGiftService(firestore).claim(uid);
+  await repository.signUp(fullName: name, email: email, password: _password);
+  final uid = auth.currentUser!.uid;
+  expect((await firestore.collection('users').doc(uid).get()).exists, isFalse);
+  final functions = FirebaseFunctions.instanceFor(
+    app: app,
+    region: 'europe-west1',
+  );
+  functions.useFunctionsEmulator(_host, _functionsPort);
+  await AgeGateService(
+    auth: auth,
+    functions: functions,
+  ).confirm(DateTime.utc(2000, 1, 1));
+  if (resumeAfterSignOut) {
+    await repository.signOut();
+    final resumed = await repository.signIn(email: email, password: _password);
+    expect(resumed.credits, 200);
+    expect(resumed.profileCompleted, isFalse);
+  }
+  expect((await repository.getCurrentUser())!.credits, 200);
+  expect((await repository.getCurrentUser())!.credits, 200);
+  final user = await firestore.collection('users').doc(uid).get();
+  expect(user.data()!['signupRewardVersion'], WelcomeGiftService.rewardVersion);
+  expect(user.data()!['agePolicyVersion'], 1);
+  expect(user.data()!.containsKey('dateOfBirth'), isFalse);
   return (
     email: email,
     uid: uid,

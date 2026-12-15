@@ -3,6 +3,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {initializeTestEnvironment,assertFails,assertSucceeds}=require('@firebase/rules-unit-testing');
 const {doc,setDoc,updateDoc,getDoc,writeBatch,runTransaction,serverTimestamp,Timestamp}=require('firebase/firestore');
+// Existing workflow cases use admitted actors; age_gate_emulator tests pending actors explicitly.
+const eligibleContext = (uid, claims = {}) => env.authenticatedContext(uid, {coetusAgePolicy:1, ...claims});
 const enabled=!!process.env.FIRESTORE_EMULATOR_HOST;
 let env,db,api;
 before(async()=>{
@@ -15,7 +17,7 @@ before(async()=>{
 beforeEach(async()=>{if(enabled)await env.clearFirestore();});
 after(async()=>{if(enabled){await env.cleanup();await require('firebase-admin/app').deleteApp(require('firebase-admin/app').getApp());}});
 const check=(name,fn)=>test(name,{skip:!enabled},fn);
-const client=uid=>env.authenticatedContext(uid).firestore();
+const client=uid=>eligibleContext(uid).firestore();
 const timeout=require('./mutual_timeout');
 async function seed(){
   for(const uid of ['a','b','outsider'])await db.doc('users/'+uid).set({id:uid,credits:200,lockedCredits:0,signupRewardVersion:2});
@@ -114,7 +116,7 @@ check('two 50-token wallets atomically lock 30 each; concurrent acceptance canno
 });
 check('server blocks prevent new v2 proposals and acceptance but never strand existing deposits or settlement notices',async()=>{
   await seed();
-  const block=blocked=>api.setUserBlock.run({auth:{uid:'a',token:{}},data:{userId:'b',blocked}});
+  const block=blocked=>api.setUserBlock.run({auth:{uid:'a',token:{coetusAgePolicy:1}},data:{userId:'b',blocked}});
   await block(true);await assertFails(propose());await balances(200,200,0,0);
   await block(false);await propose();await block(true);await assertFails(accept());await balances(200,200,0,0);
   await block(false);await accept();await block(true);
@@ -243,10 +245,10 @@ check('simultaneous completion and cancellation preserve a single terminal resul
 
 check('legacy one-way callables cannot accept or settle a mutual exchange',async()=>{
   await seed();await propose();
-  await assert.rejects(api.acceptLearningOffer.run({auth:{uid:'b',token:{}},data:{matchId:'mutual'}}));
+  await assert.rejects(api.acceptLearningOffer.run({auth:{uid:'b',token:{coetusAgePolicy:1}},data:{matchId:'mutual'}}));
   await balances(200,200,0,0);await accept();
-  await assert.rejects(api.completeLearningSession.run({auth:{uid:'a',token:{}},data:{sessionId:'mutual'}}));
-  await assert.rejects(api.cancelLearningSession.run({auth:{uid:'b',token:{}},data:{sessionId:'mutual'}}));
+  await assert.rejects(api.completeLearningSession.run({auth:{uid:'a',token:{coetusAgePolicy:1}},data:{sessionId:'mutual'}}));
+  await assert.rejects(api.cancelLearningSession.run({auth:{uid:'b',token:{coetusAgePolicy:1}},data:{sessionId:'mutual'}}));
   await balances(140,160,60,40);
 });
 

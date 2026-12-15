@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:coetus/features/auth/presentation/pages/forgot_password_page.dart';
 import 'package:coetus/features/auth/presentation/pages/login_page.dart';
 import 'package:coetus/features/auth/presentation/pages/register_page.dart';
+import 'package:coetus/features/auth/presentation/pages/age_check_page.dart';
 import 'package:coetus/features/auth/presentation/notifiers/auth_state_notifier.dart';
 
 // Profile
@@ -118,6 +119,13 @@ class AppRouter {
     redirect: (context, state) {
       final user = FirebaseAuth.instance.currentUser;
       final isSignedIn = user != null;
+      final path = state.uri.path;
+      if (path == '/age-check') return isSignedIn ? null : '/login';
+      // Keep an in-flight registration mounted until it confirms the date.
+      // Every other authenticated route waits for the server-issued claim.
+      if (isSignedIn && !_authStateNotifier.isAgeEligible) {
+        return path == '/register' ? null : '/age-check';
+      }
       final isGoingToProtectedRoute = _isProtectedRoute(state.uri.path);
       final isGoingToProfileCompletion =
           state.uri.path == profileCompletionRoute;
@@ -180,6 +188,7 @@ class AppRouter {
       return null;
     },
     routes: [
+      GoRoute(path: '/age-check', builder: (_, _) => const AgeCheckPage()),
       GoRoute(
         path: '/find-profile',
         builder: (_, state) =>

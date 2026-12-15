@@ -80,6 +80,7 @@ class ProfileCompletionService {
     }
     batch.set(userRef, {
       if (!snapshot.exists) 'id': user.uid,
+      if (!snapshot.exists) 'agePolicyVersion': 1,
       if (snapshot.data()?.containsKey('email') == true)
         'email': FieldValue.delete(),
       if (!snapshot.exists) 'createdAt': FieldValue.serverTimestamp(),
