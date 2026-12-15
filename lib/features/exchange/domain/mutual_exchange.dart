@@ -39,6 +39,14 @@ class MutualExchange {
       completionVotes.length == 1 &&
       cancellationVotes.isEmpty &&
       disputedBy == null;
+
+  bool canDispute(String userId) =>
+      status == 'active' &&
+      disputedBy == null &&
+      participants.contains(userId) &&
+      (completionVotes.isEmpty ||
+          (waiting && !completionVotes.contains(userId)));
+
   bool dueForReminder(DateTime now) =>
       waiting &&
       remindedAt == null &&

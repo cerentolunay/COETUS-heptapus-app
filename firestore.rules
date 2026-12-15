@@ -48,6 +48,7 @@ service cloud.firestore {
         after.diff(before).affectedKeys().hasAny(['status','completionVotes','cancellationVotes','disputedBy','remindedAt']) &&
         d.title in ['Takas tamamlandı','Takas iptal edildi','Yanıt süresi doldu','Takas yanıtını bekliyor','Takas için itiraz var','İptal isteği','Tamamlanma onayın bekleniyor'] &&
         d.message in ['İlgili takası açıp yanıt verebilirsin. İtiraz yoksa ilk tamamlanma isteğinden 72 saat sonra süre dolar.',
+          'İptali onaylayabilirsin. Şu anda katkılar kilitli.',
           '24 saatlik uzlaşma süresi başladı. Karşılıklı iptal ederseniz hemen, uzlaşma olmazsa süre sonunda kendi tokenlarınız iade edilir.',
           'Kendi kilitlediğin ' + string(before.deposits[d.userId]) + ' token hesabına iade edildi.',
           'Kendi kilitlediğin ' + string(before.deposits[d.userId]) + ' token hesabına iade edildi. Sessizlik onay veya referans sayılmaz.'];
@@ -273,8 +274,10 @@ service cloud.firestore {
               after.disputeReason == 'Tamamlanma isteğinden sonra iptal istendi.' && changed.hasOnly(['cancellationVotes','status','disputedBy','disputeReason','updatedAt'])) ||
             (before.cancellationVotes.size() == 1 && after.status == 'cancelled' &&
               changed.hasOnly(['cancellationVotes','status','settledAt','updatedAt']) && finishMutual(before,after)))) ||
-        // An explicit objection from the person who has not confirmed stops time-based closure.
-        (waitingMutual(before) && !(request.auth.uid in before.completionVotes) && noDeadlineOrOpen(before) &&
+        // Either participant can report an unfinished exchange before any completion vote.
+        // After the first vote, only the other participant can object.
+        (before.status == 'active' && before.funded == true && before.disputedBy == null &&
+          (before.completionVotes == [] || (waitingMutual(before) && !(request.auth.uid in before.completionVotes))) && noDeadlineOrOpen(before) &&
           after.status == 'disputed' && after.disputedBy == request.auth.uid && after.disputeReason is string &&
           after.disputeReason.size() >= 10 && after.disputeReason.size() <= 500 &&
           changed.hasOnly(['status','disputedBy','disputeReason','updatedAt'])) ||

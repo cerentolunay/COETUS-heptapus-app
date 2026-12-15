@@ -43,7 +43,11 @@ class _MutualActionDialogState extends State<MutualActionDialog> {
                       ? 'En az 10 karakterle açıkla.'
                       : null,
                   decoration: const InputDecoration(
-                    hintText: 'Neden tamamlanmadığını açıkla.',
+                    hintText:
+                        'Örneğin, karşı taraf gelmedi veya takasın bir bölümü gerçekleşmedi.',
+                    helperText:
+                        'İtirazı gönderince 24 saatlik uzlaşma süresi başlar.',
+                    helperMaxLines: 2,
                   ),
                 ),
               )

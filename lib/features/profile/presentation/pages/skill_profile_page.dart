@@ -344,71 +344,65 @@ class _SkillProfilePageState extends State<SkillProfilePage> {
 
     return Scaffold(
       backgroundColor: CoetusColors.oat,
+      bottomNavigationBar: const CoetusBottomNav(currentIndex: 3),
       body: Column(
         children: [
           _buildHeader(t),
           Expanded(
             child: SafeArea(
               top: false,
-              child: Column(
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(
-                        CoetusSpace.screenH,
-                        CoetusSpace.xl,
-                        CoetusSpace.screenH,
-                        CoetusSpace.lg,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Card(
-                            child: ListTile(
-                              leading: const Icon(Icons.verified_outlined),
-                              title: const Text('Çalışmalarım'),
-                              subtitle: const Text(
-                                'Çalışmalarını paylaş · Portföyünü göster',
-                              ),
-                              trailing: const Icon(Icons.arrow_outward_rounded),
-                              onTap: () async {
-                                await context.push('/verification');
-                                if (mounted) await _loadProfile();
-                              },
-                            ),
-                          ),
-                          const SizedBox(height: 20),
-                          _buildSkillsSection(t),
-                          const SizedBox(height: CoetusSpace.xxl),
-                          _buildLearningGoalsSection(t),
-                          if (_availabilitySlots.isNotEmpty) ...[
-                            const SizedBox(height: CoetusSpace.xxl),
-                            WarmNotice(
-                              child: Text(
-                                'Uygunluk: ${_availabilitySlots.join(', ')}',
-                                style: t.bodySmall?.copyWith(
-                                  color: CoetusColors.body,
-                                ),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: CoetusSpace.xxl),
-                          OutlinedButton.icon(
-                            onPressed: () => context.push('/discovery'),
-                            icon: const Icon(Icons.interests_outlined),
-                            label: const Text('İlgi alanlarını keşfet'),
-                          ),
-                          const SizedBox(height: 12),
-                          _buildLogoutButton(),
-                          const SafetySettingsLinks(),
-                          const SizedBox(height: 8),
-                          DeleteAccountButton(enabled: !_isSigningOut),
-                        ],
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  CoetusSpace.screenH,
+                  CoetusSpace.xl,
+                  CoetusSpace.screenH,
+                  CoetusSpace.lg,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.verified_outlined),
+                        title: const Text('Çalışmalarım'),
+                        subtitle: const Text(
+                          'Çalışmalarını paylaş · Portföyünü göster',
+                        ),
+                        trailing: const Icon(Icons.arrow_outward_rounded),
+                        onTap: () async {
+                          await context.push('/verification');
+                          if (mounted) await _loadProfile();
+                        },
                       ),
                     ),
-                  ),
-                  const CoetusBottomNav(currentIndex: 3),
-                ],
+                    const SizedBox(height: 20),
+                    _buildSkillsSection(t),
+                    const SizedBox(height: CoetusSpace.xxl),
+                    _buildLearningGoalsSection(t),
+                    if (_availabilitySlots.isNotEmpty) ...[
+                      const SizedBox(height: CoetusSpace.xxl),
+                      WarmNotice(
+                        child: Text(
+                          'Uygunluk: ${_availabilitySlots.join(', ')}',
+                          style: t.bodySmall?.copyWith(
+                            color: CoetusColors.body,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: CoetusSpace.xxl),
+                    OutlinedButton.icon(
+                      onPressed: () => context.push('/discovery'),
+                      icon: const Icon(Icons.interests_outlined),
+                      label: const Text('İlgi alanlarını keşfet'),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildLogoutButton(),
+                    const SafetySettingsLinks(),
+                    const SizedBox(height: 8),
+                    DeleteAccountButton(enabled: !_isSigningOut),
+                  ],
+                ),
               ),
             ),
           ),

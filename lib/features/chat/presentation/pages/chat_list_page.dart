@@ -68,6 +68,9 @@ class _ChatListPageState extends State<ChatListPage> {
 
     return Scaffold(
       backgroundColor: CoetusColors.oat,
+      bottomNavigationBar: userId == null
+          ? null
+          : const CoetusBottomNav(currentIndex: 1),
       body: userId == null
           ? SafeArea(
               child: _buildState(
@@ -87,7 +90,6 @@ class _ChatListPageState extends State<ChatListPage> {
                 ),
                 const SizedBox(height: 10),
                 Expanded(child: _buildContent(userId)),
-                const CoetusBottomNav(currentIndex: 1),
               ],
             ),
     );
