@@ -3,6 +3,8 @@ const {test,before,beforeEach,after}=require('node:test');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {initializeTestEnvironment,assertFails,assertSucceeds}=require('@firebase/rules-unit-testing');
 const {doc,setDoc,updateDoc,getDoc,getDocs,collection,query,where,serverTimestamp,writeBatch}=require('firebase/firestore');
+// Existing workflow cases use admitted actors; age_gate_emulator tests pending actors explicitly.
+const eligibleContext = (uid, claims = {}) => env.authenticatedContext(uid, {coetusAgePolicy:1, ...claims});
 const enabled=!!process.env.FIRESTORE_EMULATOR_HOST;
 let env,db,api,bucket;
 before(async()=>{
@@ -15,11 +17,11 @@ before(async()=>{
 beforeEach(async()=>{if(enabled){await env.clearFirestore();await bucket.deleteFiles();}});
 after(async()=>{if(enabled){await env.cleanup();await require('firebase-admin/app').deleteApp(require('firebase-admin/app').getApp());}});
 const check=(name,fn)=>test(name,{skip:!enabled},fn);
-const request=(uid,data,mod=false)=>({auth:{uid,token:{contentModerator:mod}},data});
-const client=(uid,mod=false)=>env.authenticatedContext(uid,{contentModerator:mod}).firestore();
+const request=(uid,data,mod=false)=>({auth:{uid,token:{coetusAgePolicy:1,contentModerator:mod}},data});
+const client=(uid,mod=false)=>eligibleContext(uid,{contentModerator:mod}).firestore();
 async function seed(){
   for(const uid of ['a','b','other','mod']){
-    await db.doc(`users/${uid}`).set({id:uid,displayName:uid,credits:200,lockedCredits:0,trustScore:0,portfolioSkillCounts:{}});
+    await db.doc(`users/${uid}`).set({id:uid,agePolicyVersion:1,displayName:uid,credits:200,lockedCredits:0,trustScore:0,portfolioSkillCounts:{}});
     await db.doc(`users/${uid}/teachSkills/skill`).set({id:'skill',name:'Python',normalizedName:'python',level:3});
     await db.doc(`users/${uid}/learnSkills/skill`).set({id:'skill',name:'Python',normalizedName:'python',level:1});
   }
@@ -170,8 +172,8 @@ check('media tokens are revoked on hide, renewed on restore and stale hide jobs 
   const review=await api.getModerationReport.run(request('mod',{reportId:r.reportId},true));
   const privatePath=review.report.reviewMediaPaths[0];assert.ok(privatePath.startsWith('moderationQuarantine/'));
   const {ref,getBytes}=require('firebase/storage');
-  await assertFails(getBytes(ref(env.authenticatedContext('b').storage('gs://demo-coetus.appspot.com'),privatePath)));
-  await assertSucceeds(getBytes(ref(env.authenticatedContext('mod',{contentModerator:true}).storage('gs://demo-coetus.appspot.com'),privatePath)));
+  await assertFails(getBytes(ref(eligibleContext('b').storage('gs://demo-coetus.appspot.com'),privatePath)));
+  await assertSucceeds(getBytes(ref(eligibleContext('mod',{contentModerator:true}).storage('gs://demo-coetus.appspot.com'),privatePath)));
   await act(r.reportId,'restore',1);
   assert.ok((await bucket.file(media).getMetadata())[0].metadata.firebaseStorageDownloadTokens);
   assert.notEqual((await bucket.file(media).getMetadata())[0].metadata.firebaseStorageDownloadTokens,'old-token');

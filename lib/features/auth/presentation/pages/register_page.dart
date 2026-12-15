@@ -6,16 +6,22 @@ import 'package:coetus/widgets/coetus_mascot.dart';
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../data/repositories/auth_repository_factory.dart';
 import '../../domain/repositories/auth_repository.dart';
+import '../../domain/age_policy.dart';
+import '../../data/services/age_gate_service.dart';
+import '../widgets/birth_date_field.dart';
 
 import 'package:coetus/app/theme/coetus_tokens.dart';
 
 class RegisterPage extends StatefulWidget {
-  const RegisterPage({super.key});
+  const RegisterPage({super.key, this.authRepository, this.confirmAge});
+  final AuthRepository? authRepository;
+  final Future<void> Function(DateTime)? confirmAge;
 
   @override
   State<RegisterPage> createState() => _RegisterPageState();
@@ -24,7 +30,8 @@ class RegisterPage extends StatefulWidget {
 class _RegisterPageState extends State<RegisterPage>
     with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
-  final AuthRepository _authRepository = AuthRepositoryFactory.create();
+  late final AuthRepository _authRepository;
+  DateTime? _birthDate;
 
   final TextEditingController _fullNameController = TextEditingController();
   final TextEditingController _emailController = TextEditingController();
@@ -49,6 +56,7 @@ class _RegisterPageState extends State<RegisterPage>
   @override
   void initState() {
     super.initState();
+    _authRepository = widget.authRepository ?? AuthRepositoryFactory.create();
     _usernameController.text = suggestUsername('', _usernameSuffix);
     _fullNameController.addListener(() {
       if (!_usernameEdited) {
@@ -181,6 +189,8 @@ class _RegisterPageState extends State<RegisterPage>
     if (!isValid) {
       return;
     }
+    final birthDate = _birthDate!;
+    final usernameSuggestion = _usernameController.text;
 
     setState(() {
       _isLoading = true;
@@ -193,8 +203,11 @@ class _RegisterPageState extends State<RegisterPage>
         password: _passwordController.text,
       );
 
+      await (widget.confirmAge ?? AgeGateService().confirm)(birthDate);
+      await _authRepository.getCurrentUser();
+
       final usernameMessage = await _saveRegistrationUsername(
-        _usernameController.text,
+        usernameSuggestion,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -202,6 +215,17 @@ class _RegisterPageState extends State<RegisterPage>
       ).showSnackBar(SnackBar(content: Text(usernameMessage)));
 
       context.go('/discovery');
+    } on FirebaseFunctionsException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(ageGateError(error))));
+      context.go('/age-check');
+    } on StateError catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(ageGateError(error))));
     } on FirebaseAuthException catch (error) {
       if (!mounted) return;
 
@@ -245,6 +269,15 @@ class _RegisterPageState extends State<RegisterPage>
     if (_isLoading) {
       return;
     }
+    final ageError = AgePolicy.error(_birthDate);
+    if (ageError != null) {
+      _formKey.currentState?.validate();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(ageError)));
+      return;
+    }
+    final birthDate = _birthDate!;
 
     setState(() {
       _isLoading = true;
@@ -252,6 +285,8 @@ class _RegisterPageState extends State<RegisterPage>
 
     try {
       final googleUser = await _authRepository.signInWithGoogle();
+      await (widget.confirmAge ?? AgeGateService().confirm)(birthDate);
+      await _authRepository.getCurrentUser();
       final usernameMessage = await _saveRegistrationUsername(
         googleUser.name,
         automatic: true,
@@ -266,9 +301,16 @@ class _RegisterPageState extends State<RegisterPage>
       context.go('/discovery');
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(googleSignInError(error))));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error is FirebaseFunctionsException
+                ? ageGateError(error)
+                : googleSignInError(error),
+          ),
+        ),
+      );
+      if (error is FirebaseFunctionsException) context.go('/age-check');
     } finally {
       if (mounted) {
         setState(() {
@@ -380,6 +422,12 @@ class _RegisterPageState extends State<RegisterPage>
                           prefixIcon: Icon(Icons.mail_outline),
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 16),
+                    BirthDateField(
+                      value: _birthDate,
+                      enabled: !_isLoading,
+                      onChanged: (date) => setState(() => _birthDate = date),
                     ),
                     const SizedBox(height: 16),
                     _LabeledField(

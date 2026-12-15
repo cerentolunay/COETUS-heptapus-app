@@ -21,6 +21,7 @@ Mor ve lime renkleri, hareketli maskotu ve topluluk odaklı ekranlarıyla COETUS
 
 ## Özellikler
 
+- **16+ yaş kontrolü:** Türkçe doğum tarihi seçimi, eski hesapların bir defalık geçişi ve sunucuda erişim kontrolü. Tarih yalnızca sahibine açık özel kayıtta tutulur; bu bir kimlik doğrulaması değildir.
 - **Profil ve kullanıcı adı:** Benzersiz kullanıcı adı, galeriden veya kameradan profil fotoğrafı ve düzenlenebilir ilgi alanları.
 - **İlgi alanları ağacı:** Ana kategorilerden alt dallara ilerleyerek beceri ve ilgi alanı seçimi.
 - **Beceri eşleştirme:** Büyük/küçük harf ve Türkçe karakter farklılıklarını normalleştiren beceri karşılaştırması.
@@ -178,6 +179,8 @@ gorevler/       Yayına hazırlık görevleri
 - [Gerçek cihaz test matrisi](doc/21-yayin-test-matrisi.md)
 - [Kullanıcı adı, QR ve fotoğraf akışları](doc/24-kullanici-adi-qr-ve-fotograf.md)
 - [200 başlangıç tokenı](doc/27-baslangic-200-token.md)
+- [16+ yaş kontrolü ve güvenli geçiş](doc/32-yas-kontrolu-ve-gecis.md)
+- [Android yayın imzası ve paket kontrolü](doc/33-android-yayin-imzasi.md)
 - [Karşılıklı takas ve yanıt süresi](doc/28-karsilikli-takas-ve-zaman-asimi.md)
 - [Sunucuda takas süreleri ve yayın kaydı](doc/29-sunucuda-takas-sureleri.md)
 

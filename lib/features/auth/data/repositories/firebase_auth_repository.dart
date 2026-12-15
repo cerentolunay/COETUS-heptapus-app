@@ -5,6 +5,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../domain/models/app_user.dart';
 import '../../domain/repositories/auth_repository.dart';
+import '../../domain/age_policy.dart';
 
 class FirebaseAuthRepository implements AuthRepository {
   FirebaseAuthRepository({
@@ -119,7 +120,7 @@ class FirebaseAuthRepository implements AuthRepository {
   AppUser _buildProfile({
     required User user,
     required String fallbackName,
-    String bio = 'Yeteneklerini paylaşmayı seven bir topluluk üyesi',
+    String bio = '',
   }) {
     final name = user.displayName ?? fallbackName;
 
@@ -136,6 +137,10 @@ class FirebaseAuthRepository implements AuthRepository {
   }
 
   Future<AppUser> _syncUserProfile(AppUser profile) async {
+    final token = await _firebaseAuth.currentUser?.getIdTokenResult();
+    // Pending accounts can sign in to declare age or delete their account, but
+    // cannot create a profile, migrate data or receive the welcome grant yet.
+    if (token?.claims?['coetusAgePolicy'] != AgePolicy.version) return profile;
     final userDoc = _firestore.collection('users').doc(profile.id);
 
     await _firestore
@@ -145,6 +150,7 @@ class FirebaseAuthRepository implements AuthRepository {
             tx.set(userDoc, {
               ...(profile.toMap()..remove('email')),
               'signupRewardVersion': WelcomeGiftService.rewardVersion,
+              'agePolicyVersion': AgePolicy.version,
               'createdAt': FieldValue.serverTimestamp(),
               'updatedAt': FieldValue.serverTimestamp(),
             });
@@ -178,33 +184,15 @@ class FirebaseAuthRepository implements AuthRepository {
       return null;
     }
 
-    final userDoc = _firestore.collection('users').doc(firebaseUser.uid);
-    final snapshot = await userDoc.get().timeout(_requestTimeout);
-    if (snapshot.exists) {
-      return _syncUserProfile(
-        _buildProfile(
-          user: firebaseUser,
-          fallbackName: firebaseUser.displayName ?? '',
-        ),
-      );
-    }
-    final data = snapshot.data();
-
-    if (data == null) {
-      return AppUser(
-        id: firebaseUser.uid,
-        name: firebaseUser.displayName ?? '',
-        email: firebaseUser.email ?? '',
+    // Enrollment can finish after Auth creation (Google or an interrupted
+    // registration). Create the version-2 profile/gift here as well; otherwise
+    // profile completion could accidentally create a legacy 50-token account.
+    return _syncUserProfile(
+      _buildProfile(
+        user: firebaseUser,
+        fallbackName: firebaseUser.displayName ?? '',
         bio: '',
-      );
-    }
-
-    return AppUser.fromMap({
-      'id': firebaseUser.uid,
-      'email': firebaseUser.email ?? data['email'] ?? '',
-      'displayName':
-          data['displayName'] ?? data['name'] ?? firebaseUser.displayName ?? '',
-      ...data,
-    });
+      ),
+    );
   }
 }

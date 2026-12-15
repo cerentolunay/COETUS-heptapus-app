@@ -1,7 +1,7 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    function activeAccount() { return request.auth != null && !firestore.exists(/databases/(default)/documents/accountDeletions/$(request.auth.uid)); }
+    function activeAccount() { return request.auth != null && request.auth.token.get('coetusAgePolicy',0) == 1 && !firestore.exists(/databases/(default)/documents/accountDeletions/$(request.auth.uid)); }
     function owner(uid) { return activeAccount() && request.auth.uid == uid; }
     function reviewer() { return activeAccount() && request.auth.token.get('verificationReviewer', false) == true; }
     match /moderationQuarantine/{uid}/{entryId}/{filename} {

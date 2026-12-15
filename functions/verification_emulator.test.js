@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const { initializeTestEnvironment, assertFails, assertSucceeds } = require('@firebase/rules-unit-testing');
 const { doc, setDoc, updateDoc, getDoc, writeBatch, collection, query, where, getDocs } = require('firebase/firestore');
 const { ref, uploadBytes, getBytes, deleteObject } = require('firebase/storage');
+// Existing workflow cases use admitted actors; age_gate_emulator tests pending actors explicitly.
+const eligibleContext = (uid, claims = {}) => env.authenticatedContext(uid, {coetusAgePolicy:1, ...claims});
 const enabled = !!process.env.FIRESTORE_EMULATOR_HOST;
 let env, db, api, bucket;
 before(async () => {
@@ -36,10 +38,10 @@ async function seed() {
       skill: 'Gitar', status: 'completed', funded: true, credits: 30 });
   }
 }
-const request = (uid, data, reviewer = false) => ({ auth: { uid, token: { verificationReviewer: reviewer } }, data });
+const request = (uid, data, reviewer = false) => ({ auth: { uid, token: { coetusAgePolicy:1, verificationReviewer: reviewer } }, data });
 async function directClaim(uid, name) {
   const {runTransaction,serverTimestamp}=require('firebase/firestore');
-  const client=env.authenticatedContext(uid).firestore();
+  const client=eligibleContext(uid).firestore();
   return runTransaction(client,async tx=>{
     const user=doc(client,`users/${uid}`),target=doc(client,`usernames/${name}`);
     const profile=await tx.get(user),claimed=await tx.get(target);
@@ -59,7 +61,7 @@ emulatorTest('direct username transactions reserve one owner and reject stolen o
   await directClaim(owner,'yeni_ad');
   assert.equal((await db.doc('usernames/ipek_01').get()).data().active,false);
   await assert.rejects(directClaim(other,'ipek_01'));
-  const client=env.authenticatedContext(other).firestore();
+  const client=eligibleContext(other).firestore();
   await assertFails(updateDoc(doc(client,`users/${other}`),{username:'forged'}));
   await assertFails(setDoc(doc(client,'usernames/forged'),{userId:other,active:true}));
   await assertFails(directClaim(other,'admin'));
@@ -73,7 +75,7 @@ emulatorTest('direct username transactions reserve one owner and reject stolen o
 emulatorTest('direct username changes cannot alter balances, verification or another reservation',async()=>{
   const {serverTimestamp}=require('firebase/firestore'); await seed();
   await directClaim('student','deniz');await directClaim('teacher','ece');
-  const client=env.authenticatedContext('student').firestore();
+  const client=eligibleContext('student').firestore();
   const batch=writeBatch(client);
   batch.set(doc(client,'usernames/stolen'),{userId:'student',active:true,updatedAt:serverTimestamp()});
   batch.update(doc(client,'users/student'),{username:'stolen',usernameChangedAt:serverTimestamp(),credits:999});
@@ -86,7 +88,7 @@ emulatorTest('direct username changes cannot alter balances, verification or ano
 });
 async function directConnect(uid,other) {
   const {serverTimestamp,runTransaction}=require('firebase/firestore');
-  const client=env.authenticatedContext(uid).firestore(),participants=[uid,other].sort();
+  const client=eligibleContext(uid).firestore(),participants=[uid,other].sort();
   const id='face_'+Buffer.from(JSON.stringify(participants)).toString('base64url');
   return runTransaction(client,async tx=>{
     const connection=doc(client,`profileConnections/${id}`),chat=doc(client,`chats/${id}`);
@@ -102,7 +104,7 @@ async function directConnect(uid,other) {
 emulatorTest('direct connection requires two separate approvals and creates no token reward or escrow',async()=>{
   const {serverTimestamp}=require('firebase/firestore');await communitySeed();
   const id=await directConnect('student','teacher');
-  const client=env.authenticatedContext('student').firestore();
+  const client=eligibleContext('student').firestore();
   assert.equal((await db.doc(`profileConnections/${id}`).get()).data().status,'pending');
   await assertFails(updateDoc(doc(client,`profileConnections/${id}`),{confirmedBy:['student','teacher'],status:'confirmed',updatedAt:serverTimestamp()}));
   await assertFails(setDoc(doc(client,`chats/${id}`),{id,participants:['student','teacher'],participantNames:{},kind:'in_person',credits:0,status:'active',createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));
@@ -118,14 +120,14 @@ emulatorTest('simultaneous direct connections create one chat and reject self or
   const ids=await Promise.all([directConnect('student','teacher'),directConnect('teacher','student')]);
   assert.equal(ids[0],ids[1]);assert.equal((await db.collection('chats').get()).size,1);
   await assertFails(directConnect('student','student'));
-  const foreign=env.authenticatedContext('student2').firestore();
+  const foreign=eligibleContext('student2').firestore();
   await assertFails(getDoc(doc(foreign,`profileConnections/${ids[0]}`)));
   await db.doc('accountDeletions/student').set({status:'pending'});
   await assertFails(directConnect('teacher','missing-user'));
 });
 emulatorTest('profile photos allow only owner image creation and authenticated reads; reject unsafe files and replacements', async () => {
-  const owner = env.authenticatedContext('photo-owner').storage('gs://demo-coetus.appspot.com');
-  const other = env.authenticatedContext('other').storage('gs://demo-coetus.appspot.com');
+  const owner = eligibleContext('photo-owner').storage('gs://demo-coetus.appspot.com');
+  const other = eligibleContext('other').storage('gs://demo-coetus.appspot.com');
   const anonymous = env.unauthenticatedContext().storage('gs://demo-coetus.appspot.com');
   const path = 'profilePhotos/photo-owner/avatar.png';
   await assertSucceeds(uploadBytes(ref(owner, path), Buffer.from('image'), {contentType: 'image/png'}));
@@ -171,7 +173,7 @@ emulatorTest('optional portfolios publish immediately without tokens, endorsemen
   user=(await db.doc('users/teacher').get()).data();
   assert.equal(user.trustScore,2);assert.equal(user.credits,0);assert.equal(user.verified,false);
   assert.equal((await db.doc('users/teacher/teachSkills/guitar').get()).data().verifiedName,undefined);
-  await assertSucceeds(getDoc(doc(env.authenticatedContext('student').firestore(),'skillVerifications/example')));
+  await assertSucceeds(getDoc(doc(eligibleContext('student').firestore(),'skillVerifications/example')));
   await api.reportPortfolioEntry.run(request('student',{entryId:'example',reason:'Bu çalışma başka bir kişiye ait.'}));
   assert.equal((await db.collection('contentReports').get()).size,1);
   await assert.rejects(api.deletePortfolioEntry.run(request('student',{entryId:'example'})));
@@ -181,7 +183,7 @@ emulatorTest('optional portfolios publish immediately without tokens, endorsemen
 });
 emulatorTest('client cannot forge rewards, verification fields or approved records', async () => {
   await seed();
-  const client = env.authenticatedContext('teacher').firestore();
+  const client = eligibleContext('teacher').firestore();
   await assertFails(updateDoc(doc(client, 'users/teacher'), { credits: 500 }));
   await assertFails(updateDoc(doc(client, 'users/teacher'), { verified: true }));
   await assertFails(updateDoc(doc(client, 'users/teacher'), { verificationCount: 10 }));
@@ -189,22 +191,22 @@ emulatorTest('client cannot forge rewards, verification fields or approved recor
   await assertFails(setDoc(doc(client, 'skillVerifications/fake'), { ownerId: 'teacher', status: 'approved' }));
   await assertFails(setDoc(doc(client, 'users/teacher/verificationRewards/fake'), { amount: 50 }));
   await assertSucceeds(updateDoc(doc(client, 'users/teacher'), { bio: 'Gitar öğretiyorum.' }));
-  const newUser = env.authenticatedContext('new-user').firestore();
+  const newUser = eligibleContext('new-user').firestore();
   await assertFails(setDoc(doc(newUser, 'users/new-user'), { id: 'new-user', email: 'test@example.test', credits: 20 }));
 });
 emulatorTest('private pending evidence is restricted to owner and reviewer', async () => {
   await seed();
   await db.doc('skillVerifications/media_teacher_guitar').set({ ownerId: 'teacher', status: 'pending' });
   const path = 'verificationEvidence/teacher/media_teacher_guitar/two.png';
-  const owner = env.authenticatedContext('teacher').storage('gs://demo-coetus.appspot.com');
-  const stranger = env.authenticatedContext('stranger').storage('gs://demo-coetus.appspot.com');
+  const owner = eligibleContext('teacher').storage('gs://demo-coetus.appspot.com');
+  const stranger = eligibleContext('stranger').storage('gs://demo-coetus.appspot.com');
   await assertSucceeds(uploadBytes(ref(owner, path), new Uint8Array([1, 2]), { contentType: 'image/png' }));
   await assertFails(uploadBytes(ref(owner, path), new Uint8Array([3]), { contentType: 'image/png' }));
   await assertFails(uploadBytes(ref(stranger, path + 'other'), new Uint8Array([1]), { contentType: 'image/png' }));
   await assertFails(uploadBytes(ref(owner, path + 'file'), new Uint8Array([1]), { contentType: 'application/pdf' }));
-  await assertFails(getDoc(doc(env.authenticatedContext('stranger').firestore(), 'skillVerifications/media_teacher_guitar')));
+  await assertFails(getDoc(doc(eligibleContext('stranger').firestore(), 'skillVerifications/media_teacher_guitar')));
   await assertFails(getBytes(ref(stranger, path)));
-  const reviewer = env.authenticatedContext('reviewer', { verificationReviewer: true });
+  const reviewer = eligibleContext('reviewer', { verificationReviewer: true });
   await assertSucceeds(getDoc(doc(reviewer.firestore(), 'skillVerifications/media_teacher_guitar')));
   await assertSucceeds(getBytes(ref(reviewer.storage('gs://demo-coetus.appspot.com'), path)));
   await db.doc('skillVerifications/media_teacher_guitar').update({ status: 'approved' });
@@ -212,7 +214,7 @@ emulatorTest('private pending evidence is restricted to owner and reviewer', asy
 });
 emulatorTest('clients cannot replace session participants or accept their own pending offer', async () => {
   await seed();
-  const client = env.authenticatedContext('student').firestore();
+  const client = eligibleContext('student').firestore();
   await assertFails(updateDoc(doc(client, 'sessions/student'), { teacherId: 'student' }));
   await db.doc('matches/pending').set({ requesterId: 'student', receiverId: 'teacher', status: 'pending', participants: ['student', 'teacher'], skillName: 'Gitar', credits: 30 });
   await assertFails(updateDoc(doc(client, 'matches/pending'), { status: 'accepted' }));
@@ -220,7 +222,7 @@ emulatorTest('clients cannot replace session participants or accept their own pe
 });
 emulatorTest('legitimate offer creation and receiver acceptance remain available', async () => {
   await seed();
-  const student = env.authenticatedContext('student').firestore();
+  const student = eligibleContext('student').firestore();
   const offer = { id: 'valid', requesterId: 'student', receiverId: 'teacher', status: 'pending',
     participants: ['student', 'teacher'], skillName: 'Gitar', credits: 30 };
   const session = { id: 'valid', matchId: 'valid', teacherId: 'teacher', studentId: 'student',
@@ -229,7 +231,7 @@ emulatorTest('legitimate offer creation and receiver acceptance remain available
   send.set(doc(student, 'matches/valid'), offer);
   send.set(doc(student, 'sessions/valid'), session);
   await assertSucceeds(send.commit());
-  const teacher = env.authenticatedContext('teacher').firestore();
+  const teacher = eligibleContext('teacher').firestore();
   const accept = writeBatch(teacher);
   accept.update(doc(teacher, 'matches/valid'), { status: 'accepted' });
   accept.set(doc(teacher, 'sessions/valid'), { ...session, status: 'active' });
@@ -274,10 +276,10 @@ emulatorTest('public posts cannot reuse private proof and owner deletion hides c
   await api.deleteCommunityPost.run(request('teacher',{postId:'post'}));
   assert.equal((await db.doc('communityPosts/post').get()).data().status,'deleted');
   await assert.rejects(api.setCommunityLike.run(request('student',{postId:'post',liked:true})));
-  await assertFails(getDoc(doc(env.authenticatedContext('student').firestore(),'communityPosts/post')));
+  await assertFails(getDoc(doc(eligibleContext('student').firestore(),'communityPosts/post')));
 });
 emulatorTest('clients cannot forge public counters, tips, locks or payment state', async () => {
-  await communitySeed(); const client=env.authenticatedContext('student').firestore();
+  await communitySeed(); const client=eligibleContext('student').firestore();
   for (const [path,data] of [['communityPosts/post',{likeCount:999}],['users/student',{lockedCredits:999}],['sessions/student',{funded:true,status:'completed'}]]) {
     await assertFails(updateDoc(doc(client,path),data));
   }
@@ -320,8 +322,8 @@ emulatorTest('competing acceptances cannot overdraw student balance', async () =
 });
 emulatorTest('community media is private before publication and immutable afterwards',async()=>{
   await seed();
-  const owner=env.authenticatedContext('teacher').storage('gs://demo-coetus.appspot.com');
-  const other=env.authenticatedContext('student').storage('gs://demo-coetus.appspot.com');
+  const owner=eligibleContext('teacher').storage('gs://demo-coetus.appspot.com');
+  const other=eligibleContext('student').storage('gs://demo-coetus.appspot.com');
   const path='communityMedia/teacher/withmedia/photo.png';
   await assertSucceeds(uploadBytes(ref(owner,path),new Uint8Array([1,2]),{contentType:'image/png'}));
   await assertFails(getBytes(ref(other,path)));
@@ -353,16 +355,16 @@ emulatorTest('public profile queries expose only published work and peer approva
   await seed();
   await api.submitSkillEvidence.run(request('teacher',{entryId:'publictext',skillId:'guitar',description:'Metin çalışma örneği.',paths:[]}));
   await db.doc('skillVerifications/private').set({ownerId:'teacher',type:'media',status:'pending'});
-  const client=env.authenticatedContext('student').firestore();
+  const client=eligibleContext('student').firestore();
   const snapshot=await assertSucceeds(getDocs(query(collection(client,'skillVerifications'),where('ownerId','==','teacher'),where('status','in',['approved','published']))));
   assert.equal(snapshot.size,1);
   await assertFails(getDocs(query(collection(client,'skillVerifications'),where('ownerId','==','teacher'))));
-  await assertFails(updateDoc(doc(env.authenticatedContext('teacher').firestore(),'users/teacher/teachSkills/guitar'),{peerApprovalCount:100}));
+  await assertFails(updateDoc(doc(eligibleContext('teacher').firestore(),'users/teacher/teachSkills/guitar'),{peerApprovalCount:100}));
 });
 
 emulatorTest('profile completion atomically saves optional interests and normalized skill names',async()=>{
   await seed();
-  const student=env.authenticatedContext('student').firestore();
+  const student=eligibleContext('student').firestore();
   const batch=writeBatch(student);
   batch.update(doc(student,'users/student'),{displayName:'Deniz',bio:'',location:'',interests:['music','software'],onboardingVersion:2,profileCompleted:true,learnSkillNames:['python','gitar']});
   for(const [id,name,key] of [['python','Python','python'],['gitar','Gitar','gitar']]) batch.set(doc(student,'users/student/learnSkills/'+id),{id,name,normalizedName:key,level:1,learnable:true,teachable:false});
@@ -438,7 +440,7 @@ deletionTest('deleting accounts cannot write, upload, call features, or recreate
   await communitySeed();
   await db.doc('accountDeletions/student').set({status:'processing'});
   await db.doc('users/student').update({accountDeletionPending:true});
-  const actor=env.authenticatedContext('student'),client=actor.firestore();
+  const actor=eligibleContext('student'),client=actor.firestore();
   await assertFails(updateDoc(doc(client,'users/student'),{displayName:'Geri geldim'}));
   await assertFails(setDoc(doc(client,'users/student/teachSkills/fake'),{name:'Python',level:1}));
   await assertFails(uploadBytes(ref(actor.storage('gs://demo-coetus.appspot.com'),'communityMedia/student/new/sample.png'),new Uint8Array([1]),{contentType:'image/png'}));
@@ -473,9 +475,9 @@ deletionTest('background Auth deletion preserves wallets if a console deletion b
 });
 
 emulatorTest('interest suggestions stay private and only interest moderators can publish', async () => {
-  const owner = env.authenticatedContext('student').firestore();
-  const other = env.authenticatedContext('student2').firestore();
-  const moderator = env.authenticatedContext('moderator', { interestModerator: true }).firestore();
+  const owner = eligibleContext('student').firestore();
+  const other = eligibleContext('student2').firestore();
+  const moderator = eligibleContext('moderator', { interestModerator: true }).firestore();
   const {serverTimestamp} = require('firebase/firestore');
   const suggestion = doc(owner, 'interestSuggestions/example');
   await assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), 'interestSuggestions/anonymous'),
@@ -496,13 +498,13 @@ emulatorTest('interest suggestions stay private and only interest moderators can
 
 emulatorTest('rejected interests cannot be published by their owner or edited after review', async () => {
   const {serverTimestamp} = require('firebase/firestore');
-  const owner = env.authenticatedContext('student').firestore();
-  const moderator = env.authenticatedContext('moderator', {interestModerator:true}).firestore();
+  const owner = eligibleContext('student').firestore();
+  const moderator = eligibleContext('moderator', {interestModerator:true}).firestore();
   await assertSucceeds(setDoc(doc(owner,'interestSuggestions/rejected'),
     {name:'Öneri', ownerId:'student', status:'pending', createdAt:serverTimestamp()}));
   await assertSucceeds(updateDoc(doc(moderator,'interestSuggestions/rejected'),
     {status:'rejected', reviewedBy:'moderator', reviewedAt:serverTimestamp()}));
-  await assertFails(getDoc(doc(env.authenticatedContext('student2').firestore(),'interestSuggestions/rejected')));
+  await assertFails(getDoc(doc(eligibleContext('student2').firestore(),'interestSuggestions/rejected')));
   await assertFails(updateDoc(doc(moderator,'interestSuggestions/rejected'),
     {status:'approved', reviewedBy:'moderator', reviewedAt:serverTimestamp()}));
 });
@@ -512,7 +514,7 @@ emulatorTest('first match gift atomically awards twenty tokens only once', async
   await seed();
   await db.doc('users/student').update({credits:0});
   for (const uid of ['student','teacher']) {
-    const client = env.authenticatedContext(uid).firestore();
+    const client = eligibleContext(uid).firestore();
     const reward = doc(client, `users/${uid}/rewards/first_match`);
     const user = doc(client, `users/${uid}`);
     const claim = () => runTransaction(client, async tx => {
@@ -537,7 +539,7 @@ emulatorTest('first match gift rejects forged, pending, foreign and unpaired wal
   await seed();
   await db.doc('users/student').update({credits:0});
   await db.doc('matches/pending').set({status:'pending',participants:['student','teacher'],requesterId:'student',receiverId:'teacher'});
-  const client = env.authenticatedContext('student').firestore();
+  const client = eligibleContext('student').firestore();
   const reward = doc(client,'users/student/rewards/first_match');
   const wallet = doc(client,'users/student');
   await assertFails(setDoc(reward,{amount:20,matchId:'student',createdAt:serverTimestamp()}));
@@ -558,7 +560,7 @@ emulatorTest('welcome gift adds fifty once and preserves existing balance across
   await db.doc('users/new-user').set({id:'new-user',email:'new@example.test',credits:0});
   await db.doc('users/existing-user').set({id:'existing-user',email:'old@example.test',credits:37});
   for (const [uid,initial] of [['new-user',0],['existing-user',37]]) {
-    const client=env.authenticatedContext(uid).firestore();
+    const client=eligibleContext(uid).firestore();
     const user=doc(client,`users/${uid}`),receipt=doc(client,`users/${uid}/rewards/welcome`);
     const login=()=>runTransaction(client,async tx=>{
       if((await tx.get(receipt)).exists())return false;
@@ -583,7 +585,7 @@ emulatorTest('welcome gift rejects arbitrary amounts, foreign wallets, account r
   const {serverTimestamp}=require('firebase/firestore');
   await db.doc('users/student').set({id:'student',email:'student@example.test',credits:0});
   await db.doc('users/teacher').set({id:'teacher',email:'teacher@example.test',credits:0});
-  const client=env.authenticatedContext('student').firestore();
+  const client=eligibleContext('student').firestore();
   const user=doc(client,'users/student'),receipt=doc(client,'users/student/rewards/welcome');
   await assertFails(setDoc(receipt,{amount:50,createdAt:serverTimestamp()}));
   await assertFails(setDoc(doc(client,'users/fake'),{id:'fake',email:'fake@example.test',credits:50}));
@@ -599,7 +601,7 @@ emulatorTest('welcome gift rejects arbitrary amounts, foreign wallets, account r
 
 emulatorTest('welcome and first match gifts are separate and additive',async()=>{
   const {serverTimestamp}=require('firebase/firestore');await seed();await db.doc('users/student').update({credits:0});
-  const client=env.authenticatedContext('student').firestore(),user=doc(client,'users/student');
+  const client=eligibleContext('student').firestore(),user=doc(client,'users/student');
   const welcome=writeBatch(client);welcome.set(doc(client,'users/student/rewards/welcome'),{amount:50,createdAt:serverTimestamp()});welcome.update(user,{credits:50});await assertSucceeds(welcome.commit());
   const match=writeBatch(client);match.set(doc(client,'users/student/rewards/first_match'),{amount:20,matchId:'student',createdAt:serverTimestamp()});match.update(user,{credits:70});await assertSucceeds(match.commit());
   assert.equal((await db.doc('users/student').get()).data().credits,70);
@@ -609,7 +611,7 @@ emulatorTest('welcome tokens fund the first learning session without requiring a
   const {serverTimestamp}=require('firebase/firestore');
   for(const uid of ['student','teacher'])await db.doc(`users/${uid}`).set({id:uid,email:`${uid}@example.test`,credits:0});
   await db.doc('matches/first-funded').set({requesterId:'student',receiverId:'teacher',participants:['student','teacher'],status:'pending',skillName:'Gitar',credits:30});
-  const client=env.authenticatedContext('student').firestore();
+  const client=eligibleContext('student').firestore();
   const batch=writeBatch(client);batch.set(doc(client,'users/student/rewards/welcome'),{amount:50,createdAt:serverTimestamp()});batch.update(doc(client,'users/student'),{credits:50});await assertSucceeds(batch.commit());
   await api.acceptLearningOffer.run(request('teacher',{matchId:'first-funded'}));
   const student=(await db.doc('users/student').get()).data();
@@ -619,9 +621,9 @@ emulatorTest('welcome tokens fund the first learning session without requiring a
 
 emulatorTest('new reward version grants exactly 200 once across concurrent logins and rejects extra match rewards',async()=>{
   const {serverTimestamp,runTransaction}=require('firebase/firestore');
-  const client=env.authenticatedContext('new-200').firestore();
+  const client=eligibleContext('new-200').firestore();
   const user=doc(client,'users/new-200'),receipt=doc(client,'users/new-200/rewards/welcome');
-  await assertSucceeds(setDoc(user,{id:'new-200',credits:0,signupRewardVersion:2}));
+  await assertSucceeds(setDoc(user,{id:'new-200',agePolicyVersion:1,credits:0,signupRewardVersion:2}));
   const grant=()=>runTransaction(client,async tx=>{
     if((await tx.get(receipt)).exists())return false;
     const profile=await tx.get(user);
@@ -648,15 +650,15 @@ emulatorTest('reward migration preserves old grants and prevents version switchi
   const {serverTimestamp}=require('firebase/firestore');
   await db.doc('users/old-50').set({id:'old-50',email:'old@example.test',credits:37});
   await db.doc('users/old-50/rewards/welcome').set({amount:50,createdAt:new Date()});
-  const old=env.authenticatedContext('old-50').firestore();
+  const old=eligibleContext('old-50').firestore();
   await assertFails(updateDoc(doc(old,'users/old-50'),{signupRewardVersion:2}));
   const topup=writeBatch(old);
   topup.set(doc(old,'users/old-50/rewards/welcome'),{amount:200,createdAt:serverTimestamp()});
   topup.update(doc(old,'users/old-50'),{credits:237});await assertFails(topup.commit());
   assert.equal((await db.doc('users/old-50').get()).data().credits,37);
-  const fresh=env.authenticatedContext('fresh-200').firestore();
+  const fresh=eligibleContext('fresh-200').firestore();
   const user=doc(fresh,'users/fresh-200'),receipt=doc(fresh,'users/fresh-200/rewards/welcome');
-  await setDoc(user,{id:'fresh-200',credits:0,signupRewardVersion:2});
+  await setDoc(user,{id:'fresh-200',agePolicyVersion:1,credits:0,signupRewardVersion:2});
   for(const amount of [20,50,70,199,201,400]) {
     const batch=writeBatch(fresh);batch.set(receipt,{amount,createdAt:serverTimestamp()});
     batch.update(user,{credits:amount});await assertFails(batch.commit());

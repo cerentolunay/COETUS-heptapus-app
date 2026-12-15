@@ -5,6 +5,7 @@ const { getStorage } = require('firebase-admin/storage');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { validMedia, portfolioContribution } = require('./verification_policy');
 initializeApp();
+Object.assign(exports, require('./age_gate'));
 const db = getFirestore();
 const options = { region: 'europe-west1', maxInstances: 10, invoker: 'public' };
 const {requireActiveAccount: uidOf,requireUsableProfile}=require('./account_guard');

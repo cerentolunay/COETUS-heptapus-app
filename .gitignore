@@ -36,6 +36,7 @@ migrate_working_dir/
 /firebase-debug.log
 /firestore-debug.log
 /storage-debug.log
+/firebase.*.local.json
 
 # Symbolication related
 app.*.symbols
@@ -47,8 +48,10 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/.kotlin/
 
 # Signing secrets stay outside version control.
 /android/key.properties
+/android/upload-keystore/
 *.jks
 *.keystore

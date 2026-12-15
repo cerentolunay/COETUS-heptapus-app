@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {initializeTestEnvironment, assertFails, assertSucceeds} = require('@firebase/rules-unit-testing');
 const {doc, getDoc, getDocFromServer, setDoc, updateDoc, deleteDoc, writeBatch, runTransaction, serverTimestamp, Timestamp} = require('firebase/firestore');
+// Existing workflow cases use admitted actors; age_gate_emulator tests pending actors explicitly.
+const eligibleContext = (uid, claims = {}) => env.authenticatedContext(uid, {coetusAgePolicy:1, ...claims});
 const enabled = !!process.env.FIRESTORE_EMULATOR_HOST;
 let env;
 before(async () => {
@@ -16,7 +18,7 @@ before(async () => {
 beforeEach(async () => { if (enabled) await env.clearFirestore(); });
 after(async () => { if (enabled) await env.cleanup(); });
 const check = (name, fn) => test(name, {skip: !enabled}, fn);
-const client = uid => uid ? env.authenticatedContext(uid).firestore() : env.unauthenticatedContext().firestore();
+const client = uid => uid ? eligibleContext(uid).firestore() : env.unauthenticatedContext().firestore();
 const date = days => Timestamp.fromMillis(Date.now() + days * 86400000);
 const statePath = 'chats/mutual/schedule/current';
 

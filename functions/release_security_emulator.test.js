@@ -7,6 +7,8 @@ const {doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, wh
 const {ref, uploadBytes, getBytes, deleteObject} = require('firebase/storage');
 const {queries, probeUid} = require('./release_queries');
 const {PRIVATE_PROFILE_FIELDS, migrateProfile} = require('./profile_privacy');
+// Existing workflow cases use admitted actors; age_gate_emulator tests pending actors explicitly.
+const eligibleContext = (uid, claims = {}) => env.authenticatedContext(uid, {coetusAgePolicy:1, ...claims});
 const enabled = !!process.env.FIRESTORE_EMULATOR_HOST;
 let env, db, bucket;
 before(async () => {
@@ -29,8 +31,8 @@ after(async () => {
   }
 });
 const check = (name, fn) => test(name, {skip: !enabled}, fn);
-const client = (uid = 'owner', claims = {}) => env.authenticatedContext(uid, {email: uid + '@example.test', ...claims}).firestore();
-const storage = uid => (uid ? env.authenticatedContext(uid) : env.unauthenticatedContext()).storage('gs://demo-coetus.appspot.com');
+const client = (uid = 'owner', claims = {}) => eligibleContext(uid, {email: uid + '@example.test', ...claims}).firestore();
+const storage = uid => (uid ? eligibleContext(uid) : env.unauthenticatedContext()).storage('gs://demo-coetus.appspot.com');
 const privateData = () => ({email: 'owner@example.test', updatedAt: serverTimestamp()});
 
 check('private contact fields cannot be published; only the owner can read the private account', async () => {
@@ -39,7 +41,7 @@ check('private contact fields cannot be published; only the owner can read the p
     await assertFails(setDoc(doc(own, 'users/owner'), {id: 'owner', [field]: 'private'}));
   }
   const batch = writeBatch(own);
-  batch.set(doc(own, 'users/owner'), {id: 'owner', displayName: 'Deniz', credits: 0, signupRewardVersion: 2});
+  batch.set(doc(own, 'users/owner'), {id: 'owner', agePolicyVersion:1, displayName: 'Deniz', credits: 0, signupRewardVersion: 2});
   batch.set(doc(own, 'users/owner/private/account'), privateData());
   await assertSucceeds(batch.commit());
   assert.equal((await getDoc(doc(other, 'users/owner'))).data().email, undefined);
